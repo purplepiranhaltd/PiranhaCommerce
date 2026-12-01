@@ -86,10 +86,22 @@ for zone in piranhacommerce.com piranhacommerce.co.uk; do
 done
 grant_deployments "$APP_SUB" PROD-DNS   # the DNS records are deployed in a nested deployment there
 
-echo "5. Access in the SQL subscription: create the two databases (this role cannot read their data, and has no access to the other databases)"
+echo "5. Access in the SQL subscription: create the two databases"
 SQL_ID="/subscriptions/$SQL_SUB/resourceGroups/$SQL_RG/providers/Microsoft.Sql/servers/$SQL_SERVER"
 az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "SQL DB Contributor" --scope "$SQL_ID" --output none
 grant_deployments "$SQL_SUB" "$SQL_RG"
+
+# A migration may need to let its GitHub runner through the SQL firewall for a few minutes. Azure cannot limit this to certain rule names or
+# addresses: whoever holds it can open or remove any firewall rule on the server. The pipeline's script only touches rules named "github-deploy-*".
+FIREWALL_ROLE="PiranhaCommerce SQL firewall"
+if [ -z "$(az role definition list --subscription "$SQL_SUB" --name "$FIREWALL_ROLE" --query "[].name" -o tsv)" ]; then
+  az role definition create --subscription "$SQL_SUB" --output none --role-definition "{\"Name\":\"$FIREWALL_ROLE\",\"Description\":\"Read, add and remove the SQL server's firewall rules. Nothing else.\",\"Actions\":[\"Microsoft.Sql/servers/firewallRules/read\",\"Microsoft.Sql/servers/firewallRules/write\",\"Microsoft.Sql/servers/firewallRules/delete\"],\"AssignableScopes\":[\"/subscriptions/$SQL_SUB/resourceGroups/$SQL_RG\"]}"
+fi
+for attempt in 1 2 3 4 5 6; do
+  if az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "$FIREWALL_ROLE" --scope "$SQL_ID" --output none 2>/dev/null; then break; fi
+  if [ "$attempt" = 6 ]; then echo "Could not assign the role $FIREWALL_ROLE" >&2; exit 1; fi
+  sleep 20
+done
 
 TENANT_ID=$(az account show --query tenantId -o tsv)
 cat <<EOF

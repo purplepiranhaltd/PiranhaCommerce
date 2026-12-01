@@ -32,6 +32,12 @@ Only the live promo site is meant to be listed. `app.bicep` sets `Hosting__NoInd
 
 There is no `robots.txt` block on purpose: a crawler that may not fetch a page never sees the `noindex`, and can still list a linked address. This is a request that well-behaved search engines follow. It does not close a site to visitors.
 
+## SQL firewall
+
+The SQL server's "allow Azure services" rule does not cover every GitHub runner. When a migration is blocked, `.github/scripts/migrate-database.ps1` adds a rule for that one address, named `github-deploy-<run>-<attempt>-<job>`, waits for it to take effect, migrates, and removes it in a step that runs even if the job fails or is cancelled. Each migration first removes any `github-deploy-*` rule a lost runner left behind. It never touches other rules.
+
+The pipeline needs the custom role "PiranhaCommerce SQL firewall" (made by `bootstrap.sh`). Azure cannot restrict it to certain names or addresses, so protect what can run in the pipeline: who can push to `main`, and the account that does.
+
 ## Files
 
 - `app.bicep`: web apps, slots, storage and role assignments (deploys to resource group `PiranhaCommerce`, app subscription).

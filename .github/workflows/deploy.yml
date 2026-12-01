@@ -3,6 +3,8 @@ name: Deploy sites
 # Publishes the promo and docs site and the sample shop to Azure App Service.
 #   main passes CI  ->  staging slots (and the staging database)  ->  a reviewer approves  ->  production (database migrated, slots swapped).
 # It runs from the default branch's copy of this file only, and only for a push to this repository's main, never for a fork or a pull request.
+# The SQL server's firewall does not always allow GitHub's runners: a migration then adds a rule for that runner's address and removes it again
+# (.github/scripts/migrate-database.ps1).
 # After deploying and after swapping, it waits for each app to report this build and checks its key pages (.github/scripts/check-deployment.sh).
 # A failed production check does not swap back: to roll back, swap the slots again by hand.
 # Signing in to Azure uses OIDC with no stored key, and the Azure credentials exist only for the "staging" and "production" environments.
@@ -25,6 +27,7 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   RESOURCE_GROUP: PiranhaCommerce
+  SQL_RG: PROD-SQL
   SITE_APP: awa-piranhacommerce
   SHOP_APP: awa-piranhacommerce-demo
 
@@ -60,7 +63,7 @@ jobs:
         run: |
           dotnet publish site/PiranhaCommerce.Site -c Release -o publish/site -p:SourceRevisionId="$RELEASE"
           dotnet publish samples/PiranhaCommerce.Web -c Release -o publish/shop -p:SourceRevisionId="$RELEASE"
-          cp .github/scripts/check-deployment.sh publish/
+          cp .github/scripts/check-deployment.sh .github/scripts/migrate-database.ps1 publish/
           (cd publish/site && zip -qr ../site.zip .)
           (cd publish/shop && zip -qr ../shop.zip .)
 
@@ -78,6 +81,7 @@ jobs:
             publish/shop.zip
             publish/migrate.sql
             publish/check-deployment.sh
+            publish/migrate-database.ps1
           retention-days: 14
 
   staging:
@@ -103,11 +107,20 @@ jobs:
       - name: Migrate the staging database
         shell: pwsh
         env:
-          SQL_SERVER: ${{ secrets.SQL_SERVER_NAME }}.database.windows.net
+          SQL_SERVER_NAME: ${{ secrets.SQL_SERVER_NAME }}
+          SQL_SUB: ${{ secrets.AZURE_SQL_SUBSCRIPTION_ID }}
         run: |
           Install-Module SqlServer -Force -Scope CurrentUser -AcceptLicense
-          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
-          Invoke-Sqlcmd -ServerInstance $env:SQL_SERVER -Database piranhacommerce_staging -AccessToken $token -InputFile release/migrate.sql -QueryTimeout 600
+          ./release/migrate-database.ps1 -Database piranhacommerce_staging
+
+      # Whatever happened above, including a cancelled run, the firewall is closed again before anything else.
+      - name: Close the SQL firewall
+        if: always()
+        shell: pwsh
+        env:
+          SQL_SERVER_NAME: ${{ secrets.SQL_SERVER_NAME }}
+          SQL_SUB: ${{ secrets.AZURE_SQL_SUBSCRIPTION_ID }}
+        run: if (Test-Path release/migrate-database.ps1) { ./release/migrate-database.ps1 -Cleanup }
 
       - name: Deploy to the staging slots
         env:
@@ -150,11 +163,20 @@ jobs:
       - name: Migrate the production database
         shell: pwsh
         env:
-          SQL_SERVER: ${{ secrets.SQL_SERVER_NAME }}.database.windows.net
+          SQL_SERVER_NAME: ${{ secrets.SQL_SERVER_NAME }}
+          SQL_SUB: ${{ secrets.AZURE_SQL_SUBSCRIPTION_ID }}
         run: |
           Install-Module SqlServer -Force -Scope CurrentUser -AcceptLicense
-          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
-          Invoke-Sqlcmd -ServerInstance $env:SQL_SERVER -Database piranhacommerce_live -AccessToken $token -InputFile release/migrate.sql -QueryTimeout 600
+          ./release/migrate-database.ps1 -Database piranhacommerce_live
+
+      # Whatever happened above, including a cancelled run, the firewall is closed again before anything else.
+      - name: Close the SQL firewall
+        if: always()
+        shell: pwsh
+        env:
+          SQL_SERVER_NAME: ${{ secrets.SQL_SERVER_NAME }}
+          SQL_SUB: ${{ secrets.AZURE_SQL_SUBSCRIPTION_ID }}
+        run: if (Test-Path release/migrate-database.ps1) { ./release/migrate-database.ps1 -Cleanup }
 
       - name: Swap staging into production
         env:
