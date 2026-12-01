@@ -1,0 +1,94 @@
+@page "/admin/email/failed"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.SettingsManage)]
+@inject AdminScopeRunner Scope
+
+<PageTitle>Failed emails - PiranhaCommerce</PageTitle>
+<h1>Failed emails</h1>
+<p class="pc-muted">
+    Emails are stored and sent in the background. One that cannot be sent is tried again after 1 minute, 5 minutes, 15 minutes, 1 hour and 3 hours, then listed here.
+    Send one again once the cause is fixed. After a few days its data is removed (it can hold a sign-in link), and it can no longer be sent again: ask for the email again.
+</p>
+
+@if (_error is not null)
+{
+    <p class="pc-error" role="alert">@_error</p>
+}
+
+<p>
+    <button type="button" class="@(_status == EmailOutboxStatus.Failed ? "" : "secondary")" @onclick="() => ShowAsync(EmailOutboxStatus.Failed)">Failed</button>
+    <button type="button" class="@(_status == EmailOutboxStatus.Pending ? "" : "secondary")" @onclick="() => ShowAsync(EmailOutboxStatus.Pending)">Waiting to be sent</button>
+</p>
+
+@if (_list is null)
+{
+    <p class="pc-muted">Loading...</p>
+}
+else if (_list.Items.Count == 0)
+{
+    <p class="pc-muted" data-testid="no-emails">@(_status == EmailOutboxStatus.Failed ? "No failed emails." : "Nothing is waiting to be sent.")</p>
+}
+else
+{
+    <table class="pc-table">
+        <thead><tr><th>To</th><th>Email</th><th>Tries</th><th>What went wrong</th><th>When</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var m in _list.Items)
+        {
+            var item = m;
+            <tr>
+                <td>@item.To</td>
+                <td><code>@item.TemplateKey</code></td>
+                <td>@item.Attempts</td>
+                <td>@(item.LastError ?? "")</td>
+                <td>@item.CreatedUtc.ToString("dd MMM yyyy HH:mm")</td>
+                <td class="actions">
+                    @if (item.Status == "Failed")
+                    {
+                        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage">
+                            @if (item.CanSendAgain) { <button type="button" class="secondary" disabled="@_busy" @onclick="() => SendAgainAsync(item.Id)">Send again</button> }
+                            else { <span class="pc-muted">Data removed</span> }
+                            <button type="button" class="danger" disabled="@_busy" @onclick="() => DeleteAsync(item.Id)">Delete</button>
+                        </PiranhaCommerce.Admin.Components.Can>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    <p class="pc-muted">@_list.TotalCount in all.</p>
+}
+
+@code {
+    private PiranhaCommerce.Core.Paging.PagedResult<EmailOutboxItemDto>? _list;
+    private EmailOutboxStatus _status = EmailOutboxStatus.Failed;
+    private string? _error;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task ShowAsync(EmailOutboxStatus status) { _status = status; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        try { _list = await Scope.RunAsync<IEmailOutboxAdminService, PiranhaCommerce.Core.Paging.PagedResult<EmailOutboxItemDto>>(s => s.ListAsync(_status, 1, 50)); }
+        catch (Exception ex) { _error = "Could not load: " + ex.Message; }
+    }
+
+    private async Task SendAgainAsync(Guid id)
+    {
+        _error = null; _busy = true;
+        try { await Scope.RunAsync<IEmailOutboxAdminService, EmailOutboxItemDto?>(s => s.SendAgainAsync(id)); }
+        catch (Exception ex) { _error = "Could not send it again: " + ex.Message; }
+        finally { _busy = false; }
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _error = null; _busy = true;
+        try { await Scope.RunAsync<IEmailOutboxAdminService, bool>(s => s.DeleteAsync(id)); }
+        catch (Exception ex) { _error = "Could not delete: " + ex.Message; }
+        finally { _busy = false; }
+        await LoadAsync();
+    }
+}

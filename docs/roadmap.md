@@ -160,7 +160,7 @@ Not built:
 
 - **Email**: the plugin point (`IEmailSender`), password reset / first sign-in by emailed link, and order confirmations and order updates (sent, cancelled, refunded) are built.
   SMTP sender is built, with editable templates in its own admin section. Planned: a Mailjet package using its Transactional Email templates (words live in Mailjet; a message is a key plus variables). HTML and editable templates are built in the SMTP package. A stored, retried outbox is built (`PiranhaCommerce.Email.Outbox`). Not built: other providers (SendGrid, Azure Communication Services - a plugin each),
-  a page for failed emails with a resend button, and a welcome email. A verified email before sign-in is built as an option (`RequireVerifiedEmail`, off by default).
+  and a welcome email. Failed emails are listed with a Send again button (Email > Failed emails). A verified email before sign-in is built as an option (`RequireVerifiedEmail`, off by default).
 - Staff admin for shopper accounts and ending sessions early are built (a session version on each sign-in, checked on every call; see the README).
   Staff actions on a sign-in are recorded (who, what, when). Refresh tokens are built (single use, rotated, revoked on reuse). Shoppers can list their devices, end one and sign out everywhere.
 - Guest order lookup (an order placed as a guest can only be seen from the checkout response and the confirmation email), and offering a guest to turn their order into an account.

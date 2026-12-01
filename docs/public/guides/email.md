@@ -79,7 +79,7 @@ Without the outbox below, the email is sent before the checkout response returns
 
 ```csharp
 .AddPlugin<SmtpEmailAdminPlugin>()
-.AddPlugin<EmailOutboxPlugin>()
+.AddPlugin<EmailOutboxPlugin>()           // or EmailOutboxAdminPlugin, which adds this and the Failed emails page
 ```
 
 Then add a migration in your host (it creates `email.EmailOutbox`). What it does:
@@ -87,11 +87,13 @@ Then add a migration in your host (it creates `email.EmailOutbox`). What it does
 - A request that sends email only stores a row, so a slow or broken mail server no longer slows or affects checkout.
 - A failed send is tried again after 1 minute, 5 minutes, 15 minutes, 1 hour and 3 hours, then given up on and marked failed. A sender that throws `EmailNotDeliverableException` (not set up, no template for the key, not a valid address) is given up on at once.
 - Delivery is at least once: if the host stops between sending and recording it, the email goes again.
-- A stored email can hold a password-reset link, so its data is emptied as soon as it is sent or given up on, and finished rows are deleted after 14 days. Because the data is gone, a failed email cannot be sent again from the table; the shopper asks again.
+- A stored email can hold a password-reset link, so its data is emptied as soon as it is sent. A failed email keeps its data for 3 days so it can be sent again; after that the data is emptied too. Finished rows are deleted after 14 days.
 - A sign-in or reset link that arrives late may already have expired.
 - If the sender is not set up (or no sender is installed) nothing is stored, and callers see the same failure as before.
 - Several hosts can run it at once; each email is taken by one of them.
 
-Settings under `PiranhaCommerce:Email:Outbox`: `PollSeconds` (default 10; 0 turns the background sender off, and mail waits), `MaxAttempts` (5) and `RetentionDays` (14).
+Settings under `PiranhaCommerce:Email:Outbox`: `PollSeconds` (default 10; 0 turns the background sender off, and mail waits), `MaxAttempts` (5), `RetentionDays` (14) and `FailedDataDays` (3).
+
+**Failed emails.** `PiranhaCommerce.Email.Outbox.Admin` adds Email > Failed emails, which lists failed emails (and those still waiting) with the address, which email it was and what went wrong, and a **Send again** button that gives it a fresh set of tries. It also has **Delete**. Once a failed email's data has been removed it cannot be sent again: ask for the email again. The same is in the API under `/api/v1/email/outbox` (`GET`, `POST {id}/send-again`, `DELETE {id}`), for staff with the *Change shop settings* permission, because the list shows customers' addresses. It never returns the data of an email.
 
 Where a reset or verification email is requested through the API, a result of "sent" now means "stored for sending".

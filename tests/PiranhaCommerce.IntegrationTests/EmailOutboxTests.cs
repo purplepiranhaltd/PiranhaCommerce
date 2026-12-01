@@ -102,7 +102,7 @@ public class EmailOutboxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
     }
 
     [Fact]
-    public async Task A_send_that_can_never_work_is_given_up_on_at_once_and_forgets_its_data()
+    public async Task A_send_that_can_never_work_is_given_up_on_at_once()
     {
         var (host, real) = Host();
         var to = $"never-{Guid.NewGuid():N}@example.com";
@@ -111,8 +111,52 @@ public class EmailOutboxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
 
         Assert.True((await Dispatch(host)).GaveUp >= 1);
         var row = await Row(host, to);
-        Assert.Equal((EmailOutboxStatus.Failed, 1, "{}"), (row.Status, row.Attempts, row.VariablesJson));
+        Assert.Equal((EmailOutboxStatus.Failed, 1), (row.Status, row.Attempts));
+        Assert.NotEqual("{}", row.VariablesJson); // kept for a while, so staff can send it again
         Assert.Contains("no template", row.LastError);
+    }
+
+    [Fact]
+    public async Task Staff_can_send_a_failed_email_again_until_its_data_is_removed()
+    {
+        var (host, real) = Host();
+        var to = $"again-{Guid.NewGuid():N}@example.com";
+        real.Throw = new EmailNotDeliverableException("not set up");
+        await Send(host, Confirmation(host.Services, to));
+        await Dispatch(host);
+        var failed = await Row(host, to);
+        Assert.Equal(EmailOutboxStatus.Failed, failed.Status);
+
+        var listed = await InScope(host, sp => sp.GetRequiredService<IEmailOutboxAdminService>().ListAsync(EmailOutboxStatus.Failed, 1, 100));
+        Assert.Contains(listed.Items, i => i.Id == failed.Id && i.CanSendAgain);
+
+        real.Throw = null;
+        var again = await InScope(host, sp => sp.GetRequiredService<IEmailOutboxAdminService>().SendAgainAsync(failed.Id));
+        Assert.Equal(("Pending", 0), (again!.Status, again.Attempts));
+        await Assert.ThrowsAsync<PiranhaCommerce.Core.Validation.PiranhaCommerceConflictException>(() => InScope(host, sp => sp.GetRequiredService<IEmailOutboxAdminService>().SendAgainAsync(failed.Id))); // no longer failed
+        await Dispatch(host);
+        Assert.Single(real.Sent.To(to));
+
+        // An email that failed long ago has lost its data, and cannot be sent again.
+        real.Throw = new EmailNotDeliverableException("not set up");
+        var old = $"stale-{Guid.NewGuid():N}@example.com";
+        await Send(host, Confirmation(host.Services, old));
+        await Dispatch(host);
+        await InScope(host, async sp => await sp.GetRequiredService<PiranhaCommerceDbContext>().Set<EmailOutboxItem>().Where(m => m.To == old)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedUtc, DateTimeOffset.UtcNow.AddDays(-5))));
+        await InScope(host, sp => sp.GetRequiredService<IEmailOutboxDispatcher>().PurgeAsync());
+        var stale = await Row(host, old);
+        Assert.Equal("{}", stale.VariablesJson);
+        await Assert.ThrowsAsync<PiranhaCommerce.Core.Validation.PiranhaCommerceConflictException>(() => InScope(host, sp => sp.GetRequiredService<IEmailOutboxAdminService>().SendAgainAsync(stale.Id)));
+        Assert.True(await InScope(host, sp => sp.GetRequiredService<IEmailOutboxAdminService>().DeleteAsync(stale.Id)));
+    }
+
+    [Fact]
+    public async Task The_api_lists_stored_email_for_staff_and_nobody_else()
+    {
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync("/api/v1/email/outbox")).StatusCode);
+        var staff = await factory.CreateAuthenticatedApiClientAsync();
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await staff.GetAsync("/api/v1/email/outbox?status=Failed")).StatusCode);
     }
 
     [Fact]
@@ -129,7 +173,7 @@ public class EmailOutboxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
             await Dispatch(host);
         }
         var row = await Row(host, to);
-        Assert.Equal((EmailOutboxStatus.Failed, 5, "{}"), (row.Status, row.Attempts, row.VariablesJson));
+        Assert.Equal((EmailOutboxStatus.Failed, 5), (row.Status, row.Attempts));
     }
 
     [Fact]

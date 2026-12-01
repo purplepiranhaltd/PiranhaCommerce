@@ -15,7 +15,8 @@ public sealed class AdminMenuService(IEnumerable<IAdminMenuContributor> contribu
 
     public IReadOnlyList<AdminMenuItem> GetMenu()
     {
-        var items = contributors.SelectMany(c => c.GetMenuItems()).ToList();
+        // Two packages may each declare the same section (Email, for the SMTP templates and for failed emails): it is listed once.
+        var items = contributors.SelectMany(c => c.GetMenuItems()).GroupBy(i => i.Key).SelectMany(g => g.Count() > 1 && g.All(i => i.Href is null) ? g.Take(1) : g).ToList();
         if (!items.Any(i => i.Key == ReportsKey)) items.Add(new AdminMenuItem(ReportsKey, "Reports", Icon: "chart", Order: 30));
         return items.OrderBy(i => i.Order).ToList();
     }

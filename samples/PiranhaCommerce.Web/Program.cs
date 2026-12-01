@@ -48,7 +48,7 @@ commerce
     .AddPlugin<PiranhaCommerce.Customers.SocialSignIn.SocialSignInPlugin>() // inert until a provider is set under PiranhaCommerce:Customers:Social:Providers
     .AddPlugin<PiranhaCommerce.Customers.SocialSignIn.Admin.SocialSignInAdminPlugin>() // linked social accounts on the customer page
     .AddPlugin<PiranhaCommerce.Email.Smtp.Admin.SmtpEmailAdminPlugin>() // SMTP sending (needs PiranhaCommerce:Email:Smtp settings) and its template editor
-    .AddPlugin<PiranhaCommerce.Email.Outbox.EmailOutboxPlugin>() // stores email and sends it in the background with retries; keep it after the email plugin above
+    .AddPlugin<PiranhaCommerce.Email.Outbox.Admin.EmailOutboxAdminPlugin>() // stores email and sends it in the background with retries, and lists failed ones (Email > Failed emails); keep it after the email plugin above
     .AddPlugin<PiranhaCommerce.Imaging.Skia.SkiaImagingPlugin>() // makes sizes of product images
     .AddPlugin<WarrantyPlugin>();
 

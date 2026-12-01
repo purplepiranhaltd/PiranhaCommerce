@@ -24,13 +24,16 @@ public sealed class EmailOutboxOptions
 
     /// <summary>Sent and failed emails are deleted after this many days. Short on purpose: they name customers.</summary>
     public int RetentionDays { get; set; } = 14;
+
+    /// <summary>A failed email keeps its data, so it can be sent again, for this many days. Then the data is emptied (the row stays until <see cref="RetentionDays"/>).</summary>
+    public int FailedDataDays { get; set; } = 3;
 }
 
 public enum EmailOutboxStatus { Pending, Sent, Failed }
 
 /// <summary>
 /// One email waiting to be sent, or the record of one that was. <see cref="VariablesJson"/> can hold a password-reset link, so it is emptied the moment the
-/// email is sent or given up on.
+/// email is sent. A failed email keeps it for a few days so it can be sent again.
 /// </summary>
 public class EmailOutboxItem : Entity
 {
@@ -67,6 +70,8 @@ public sealed class EmailOutboxPlugin : IPiranhaCommercePlugin
         services.AddSingleton<IModelContributor, EmailOutboxModelContributor>();
         services.AddOptions<EmailOutboxOptions>().BindConfiguration(EmailOutboxOptions.SectionName);
         services.AddScoped<IEmailOutboxDispatcher, EmailOutboxDispatcher>();
+        services.AddScoped<IEmailOutboxAdminService, EmailOutboxAdminService>();
+        services.AddSingleton<PiranhaCommerce.Api.IApiEndpointContributor, EmailOutboxApiEndpoints>();
         services.Replace(ServiceDescriptor.Scoped<IEmailSender, QueuedEmailSender>());
         services.AddHostedService<EmailOutboxService>();
     }
@@ -202,19 +207,26 @@ public sealed class EmailOutboxDispatcher(PiranhaCommerceDbContext db, IServiceP
         return EmailOutboxStatus.Pending;
     }
 
-    /// <summary>Records the end of an email and empties its data, which may hold a reset link.</summary>
+    /// <summary>Records the end of an email. A sent one has its data emptied (it may hold a reset link); a failed one keeps it for a while, to be sent again.</summary>
     private async Task<EmailOutboxStatus> FinishAsync(Guid id, EmailOutboxStatus status, int attempts, string? error, DateTimeOffset at, CancellationToken ct)
     {
-        await db.Set<EmailOutboxItem>().Where(m => m.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, status).SetProperty(m => m.Attempts, attempts).SetProperty(m => m.LastError, error)
+        var row = db.Set<EmailOutboxItem>().Where(m => m.Id == id);
+        // A sent email forgets its data in the same update; a failed one keeps it for a while, to be sent again.
+        if (status == EmailOutboxStatus.Sent)
+            await row.ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, status).SetProperty(m => m.Attempts, attempts).SetProperty(m => m.LastError, error)
                 .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)at).SetProperty(m => m.LockedUntilUtc, (DateTimeOffset?)null).SetProperty(m => m.VariablesJson, "{}"), ct);
+        else
+            await row.ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, status).SetProperty(m => m.Attempts, attempts).SetProperty(m => m.LastError, error)
+                .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)at).SetProperty(m => m.LockedUntilUtc, (DateTimeOffset?)null), ct);
         return status;
     }
 
     public async Task<int> PurgeAsync(CancellationToken ct = default)
     {
         var cutoff = Now.AddDays(-Math.Max(1, options.Value.RetentionDays));
+        var dataCutoff = Now.AddDays(-Math.Max(1, options.Value.FailedDataDays));
         db.ChangeTracker.Clear();
+        await db.Set<EmailOutboxItem>().Where(m => m.Status == EmailOutboxStatus.Failed && m.CreatedUtc < dataCutoff && m.VariablesJson != "{}").ExecuteUpdateAsync(s => s.SetProperty(m => m.VariablesJson, "{}"), ct);
         return await db.Set<EmailOutboxItem>().Where(m => m.Status != EmailOutboxStatus.Pending && m.CreatedUtc < cutoff).ExecuteDeleteAsync(ct);
     }
 
