@@ -3,6 +3,8 @@ name: Deploy sites
 # Publishes the promo and docs site and the sample shop to Azure App Service.
 #   main passes CI  ->  staging slots (and the staging database)  ->  a reviewer approves  ->  production (database migrated, slots swapped).
 # It runs from the default branch's copy of this file only, and only for a push to this repository's main, never for a fork or a pull request.
+# After deploying and after swapping, it waits for each app to report this build and checks its key pages (.github/scripts/check-deployment.sh).
+# A failed production check does not swap back: to roll back, swap the slots again by hand.
 # Signing in to Azure uses OIDC with no stored key, and the Azure credentials exist only for the "staging" and "production" environments.
 
 on:
@@ -36,6 +38,8 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
+    outputs:
+      release: ${{ steps.release.outputs.release }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,10 +49,18 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Different for every build, even of the same commit. Both apps report it, and the later jobs wait to see it.
+      - name: Name this build
+        id: release
+        run: echo "release=$(git rev-parse HEAD).$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
       - name: Publish the site and the shop
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
         run: |
-          dotnet publish site/PiranhaCommerce.Site -c Release -o publish/site
-          dotnet publish samples/PiranhaCommerce.Web -c Release -o publish/shop
+          dotnet publish site/PiranhaCommerce.Site -c Release -o publish/site -p:SourceRevisionId="$RELEASE"
+          dotnet publish samples/PiranhaCommerce.Web -c Release -o publish/shop -p:SourceRevisionId="$RELEASE"
+          cp .github/scripts/check-deployment.sh publish/
           (cd publish/site && zip -qr ../site.zip .)
           (cd publish/shop && zip -qr ../shop.zip .)
 
@@ -65,6 +77,7 @@ jobs:
             publish/site.zip
             publish/shop.zip
             publish/migrate.sql
+            publish/check-deployment.sh
           retention-days: 14
 
   staging:
@@ -103,19 +116,19 @@ jobs:
           az webapp deploy --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$SITE_APP" --slot staging --src-path release/site.zip --type zip
           az webapp deploy --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$SHOP_APP" --slot staging --src-path release/shop.zip --type zip
 
-      - name: Check the staging slots answer
+      - name: Check the staging slots run this build
         env:
           APP_SUB: ${{ secrets.AZURE_APP_SUBSCRIPTION_ID }}
         run: |
-          for app in "$SITE_APP" "$SHOP_APP"; do
-            host=$(az webapp show --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$app" --slot staging --query defaultHostName -o tsv)
-            curl --fail --silent --show-error --location --retry 12 --retry-delay 10 --retry-all-errors --max-time 30 "https://$host/" -o /dev/null
-            echo "$app (staging) answers"
-          done
+          release=${{ needs.build.outputs.release }}
+          site=$(az webapp show --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$SITE_APP" --slot staging --query defaultHostName -o tsv)
+          shop=$(az webapp show --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$SHOP_APP" --slot staging --query defaultHostName -o tsv)
+          bash release/check-deployment.sh "https://$site" "$release" / /docs /pricing
+          bash release/check-deployment.sh "https://$shop" "$release" / /shop /admin/login
 
   production:
     name: Production
-    needs: staging
+    needs: [build, staging]
     runs-on: ubuntu-latest
     environment: production   # require a reviewer on this environment
     permissions:
@@ -151,12 +164,12 @@ jobs:
             az webapp deployment slot swap --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$app" --slot staging --target-slot production
           done
 
-      - name: Check production answers
+      - name: Check production runs this build
         env:
           APP_SUB: ${{ secrets.AZURE_APP_SUBSCRIPTION_ID }}
         run: |
-          for app in "$SITE_APP" "$SHOP_APP"; do
-            host=$(az webapp show --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$app" --query defaultHostName -o tsv)
-            curl --fail --silent --show-error --location --retry 12 --retry-delay 10 --retry-all-errors --max-time 30 "https://$host/" -o /dev/null
-            echo "$app (production) answers"
-          done
+          release=${{ needs.build.outputs.release }}
+          site=$(az webapp show --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$SITE_APP" --query defaultHostName -o tsv)
+          shop=$(az webapp show --subscription "$APP_SUB" -g "$RESOURCE_GROUP" -n "$SHOP_APP" --query defaultHostName -o tsv)
+          bash release/check-deployment.sh "https://$site" "$release" / /docs /pricing
+          bash release/check-deployment.sh "https://$shop" "$release" / /shop /admin/login

@@ -1,3 +1,4 @@
+using System.Reflection;
 using PiranhaCommerce.Site;
 using PiranhaCommerce.Site.Components;
 using PiranhaCommerce.Site.Docs;
@@ -9,6 +10,19 @@ builder.Services.Configure<SiteOptions>(builder.Configuration.GetSection(SiteOpt
 builder.Services.AddSingleton(sp => DocsLibrary.Load(DocsLocator.Find(builder.Environment, builder.Configuration)));
 
 var app = builder.Build();
+
+// Every response says which build produced it, so a deployment can wait for the new one (.github/scripts/check-deployment.sh). It is read from
+// the running program, not from a file, so an old process cannot claim to be the new build.
+var release = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["X-Release"] = release;
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
 
 // Asks search engines not to list this site: Hosting:NoIndex (set on staging), and always on the *.azurewebsites.net addresses, which would
 // otherwise be a second copy of the live site. It is added as the response starts, so redirects, files and error pages carry it too.

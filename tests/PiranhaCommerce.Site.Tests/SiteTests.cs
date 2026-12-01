@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,6 +52,16 @@ public class SiteTests(WebApplicationFactory<Program> factory) : IClassFixture<W
             var html = await Client(configured).GetStringAsync(path);
             Assert.Contains("<script defer data-domain=\"shop.example.com\" data-api=\"https://pa.example.com/api/event\" src=\"https://pa.example.com/js/script.js\"></script>", html);
         }
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/site.css")]
+    [InlineData("/no-such-page")]
+    public async Task Every_response_says_which_build_produced_it(string path)
+    {
+        var build = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        Assert.Equal(build, Assert.Single((await Client(factory).GetAsync(path)).Headers.GetValues("X-Release")));
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using System.Reflection;
 using PiranhaCommerce.Admin;
 using PiranhaCommerce.Api;
 using PiranhaCommerce.Core.DependencyInjection;
@@ -70,6 +71,19 @@ builder.Services.AddSingleton<ShopRateLimiter>();
 builder.Services.Configure<ShopOptions>(builder.Configuration.GetSection(ShopOptions.SectionName));
 
 var app = builder.Build();
+
+// Every response says which build produced it, so a deployment can wait for the new one (.github/scripts/check-deployment.sh). It is read from
+// the running program, not from a file, so an old process cannot claim to be the new build.
+var release = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["X-Release"] = release;
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
 
 // Asks search engines not to list pages: all of them when Hosting:NoIndex is set (both hosted demos, whose products are made up), and the admin
 // always. It is added as the response starts, so redirects, files and error pages carry it too.
