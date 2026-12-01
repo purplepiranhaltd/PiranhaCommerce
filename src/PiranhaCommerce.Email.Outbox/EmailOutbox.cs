@@ -50,7 +50,7 @@ public class EmailOutboxItem : Entity
 
 /// <summary>
 /// Stores email and sends it in the background, retrying failures (after 1 minute, 5 minutes, 15 minutes, 1 hour and 3 hours by default). Add it AFTER your email plugin:
-/// it takes over whichever <see cref="IEmailSender"/> is registered at that moment and uses it to do the sending, so callers keep using <see cref="IEmailSender"/>.
+/// it takes over whichever <see cref="IEmailSender"/> is registered at that moment (added before it, the email plugin would replace the outbox and mail would go straight out) and uses it to do the sending, so callers keep using <see cref="IEmailSender"/>.
 /// Delivery is at least once: if the host dies between sending and recording it, the email goes again.
 /// </summary>
 public sealed class EmailOutboxPlugin : IPiranhaCommercePlugin
@@ -61,8 +61,8 @@ public sealed class EmailOutboxPlugin : IPiranhaCommercePlugin
 
     public void ConfigureServices(IServiceCollection services)
     {
-        var current = services.LastOrDefault(d => d.ServiceType == typeof(IEmailSender) && !d.IsKeyedService)
-            ?? throw new InvalidOperationException("Add the email outbox after the plugin that sends email.");
+        // Core always registers a do-nothing sender first, so this finds one even when no email plugin was added (the outbox then stores nothing).
+        var current = services.Last(d => d.ServiceType == typeof(IEmailSender) && !d.IsKeyedService);
         services.AddKeyed(current, TransportKey);
         services.AddSingleton<IModelContributor, EmailOutboxModelContributor>();
         services.AddOptions<EmailOutboxOptions>().BindConfiguration(EmailOutboxOptions.SectionName);
@@ -107,7 +107,7 @@ public sealed class QueuedEmailSender(IServiceProvider services, IServiceScopeFa
     public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
         var transport = services.GetRequiredKeyedService<IEmailSender>(EmailOutboxPlugin.TransportKey);
-        if (transport is IConfigurableEmailSender { IsConfigured: false } || transport.GetType().Name == "NoEmailSender")
+        if (transport is IConfigurableEmailSender { IsConfigured: false })
         {
             await transport.SendAsync(message, ct);
             return;
@@ -137,7 +137,7 @@ public interface IEmailOutboxDispatcher
     Task<int> PurgeAsync(CancellationToken ct = default);
 }
 
-internal sealed class EmailOutboxDispatcher(PiranhaCommerceDbContext db, IServiceProvider services, IOptions<EmailOutboxOptions> options, ILogger<EmailOutboxDispatcher> logger, TimeProvider? time = null) : IEmailOutboxDispatcher
+public sealed class EmailOutboxDispatcher(PiranhaCommerceDbContext db, IServiceProvider services, IOptions<EmailOutboxOptions> options, ILogger<EmailOutboxDispatcher> logger, TimeProvider? time = null) : IEmailOutboxDispatcher
 {
     private const int Batch = 50;
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(5);
@@ -222,7 +222,7 @@ internal sealed class EmailOutboxDispatcher(PiranhaCommerceDbContext db, IServic
     /// Turns stored JSON back into the plain values a template expects (strings, whole numbers as <see cref="long"/>, decimals, booleans, null, lists and
     /// dictionaries), never <see cref="JsonElement"/>.
     /// </summary>
-    internal static IReadOnlyDictionary<string, object?> FromJson(string json)
+    public static IReadOnlyDictionary<string, object?> FromJson(string json)
     {
         using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
         return doc.RootElement.ValueKind == JsonValueKind.Object ? (Dictionary<string, object?>)Plain(doc.RootElement)! : new Dictionary<string, object?>();
