@@ -4,8 +4,21 @@ Things we have agreed need doing but have not built. Each entry records the requ
 
 ## Gaps compared with nopCommerce (the order we plan to close them)
 
-Last refreshed 24 November 2026 against nopCommerce 4.90 (released October 2025). The nopCommerce side comes from its public feature pages and release write-ups
-(several from third parties), not from running it, so treat the detail as indicative. PiranhaCommerce is headless: an API and an admin, with a sample shop front but no
+Compared against nopCommerce 4.90 (released October 2025) on 24 November 2026; the roadmap's own entries were checked against the code on 1 December 2026 (four stale lines corrected).
+The nopCommerce side comes from its public feature pages and release write-ups (several from third parties), not from running it, so treat the detail as indicative.
+
+**nopCommerce 5.00 (not yet compared in full).** GitHub's releases page shows 5.00.0 (27 October) and 5.00.1 (9 November, bug fixes only, "Latest"), and the 5.00.0 page says it needs
+.NET 10 (the year is not shown on GitHub; the dates are 2026 by other sources). That is all confirmed first-hand. nopCommerce's own release-notes, "what's new" and documentation pages refused automated
+access (HTTP 403) on 1 December 2026, and GitHub's release pages point to them without listing changes, so the 5.00 feature list has not been read from an official source. What search results
+report from nopCommerce's 5.00 announcement and from third-party summaries, to be checked in a browser before relying on it, and where we stand:
+
+- Price lists (named lists of prices): open. We have group prices by percentage, category percentage and fixed price, not separate price lists.
+- Choosing a delivery date at checkout: open (delivery dates are already on the shipping gap list).
+- Consolidated or split orders per vendor: needs vendors (item 10), open.
+- A reminders module for abandoned carts, pending registrations and pending orders: open. We clear old baskets and cancel unpaid orders, but send no reminders; it needs the email queue below.
+- Signing in with a phone number and an SMS code: open.
+- The EU "withdrawal button" (Directive (EU) 2023/2673) and product-safety information: open, and a compliance matter for shops selling to EU consumers, so worth checking early.
+- cXML PunchOut (B2B procurement systems), AI recommendations and a chatbot, a product feed for ChatGPT shopping, and 3D product models: open, and mostly outside what a headless engine needs. PiranhaCommerce is headless: an API and an admin, with a sample shop front but no
 themes or CMS, so storefront and CMS features are out of scope by design. The two differ in kind: nopCommerce is a finished shop you configure, PiranhaCommerce is the commerce
 engine you build a shop on. Order of work, each marked built or open:
 
@@ -87,7 +100,7 @@ Built: sales, and group prices, by group percentage, by category percentage and 
   regular price for people who are not members, and wording to say who qualifies.
 - **Tax-inclusive display:** built for showing (see the README): price lookups and quotes return tax-inclusive figures for a destination. Still open: entering prices
   tax-inclusive (see Tax below), and a way for a shop front to show tax-inclusive figures on a basket before a destination is chosen without calling the quote.
-- **Minimum quantities and quantity breaks** ("10 or more at X"): left out for now.
+- **Minimum quantities and quantity breaks** ("10 or more at X"): built (see item 5 and the README).
 
 ## Translations (on hold, needs design)
 
@@ -146,7 +159,7 @@ by the shopper, order history, claim an anonymous basket.
 Not built:
 
 - **Email**: the plugin point (`IEmailSender`), password reset / first sign-in by emailed link, and order confirmations and order updates (sent, cancelled, refunded) are built.
-  SMTP sender is built, with editable templates in its own admin section. Planned: a Mailjet package using its Transactional Email templates (words live in Mailjet; a message is a key plus variables). Not built: other providers (SendGrid, Azure Communication Services - a plugin each), HTML and editable templates, a queue with
+  SMTP sender is built, with editable templates in its own admin section. Planned: a Mailjet package using its Transactional Email templates (words live in Mailjet; a message is a key plus variables). HTML and editable templates are built in the SMTP package. Not built: other providers (SendGrid, Azure Communication Services - a plugin each), a queue with
   retries (mail is sent inline and a failure is only logged) and a welcome email. A verified email before sign-in is built as an option (`RequireVerifiedEmail`, off by default).
 - Staff admin for shopper accounts and ending sessions early are built (a session version on each sign-in, checked on every call; see the README).
   Staff actions on a sign-in are recorded (who, what, when). Refresh tokens are built (single use, rotated, revoked on reuse). Shoppers can list their devices, end one and sign out everywhere.
@@ -167,15 +180,14 @@ stock taken from the shelf); order stages Placed, Processing, Completed, Cancell
 
 Not built yet:
 
-- Promotions: promo codes are built (percent or fixed amount off the goods, one code per basket). Not built: free-shipping codes,
-  discounts on selected products or categories, buy-one-get-one, automatic discounts with no code, per-customer use limits, stacking
-  several codes, and refunds that adjust a discount after a partial return.
+- Promotions: the discount engine is built (see item 5): codes, automatic discounts, free-shipping codes, discounts on chosen products or categories,
+  buy-X-get-Y, per-customer limits and stacking. Not built: a discount on the order total, spending tiers, free gifts, and refunds that adjust a discount after a partial return.
 - Gift vouchers are built (issue, pay at checkout, return on cancel or in part by staff, ledger). Not built: selling a voucher as a product (an order line
   that issues one on payment), voucher use from the shopper side ("check my balance"), expiry
   reminders, and a per-code attempt limit beyond the shared request limiter.
 - Payment gateways: the plugin point is built (start a payment, signed webhooks, idempotent recording; tested with a fake gateway).
   Stripe is built (`PiranhaCommerce.Payments.Stripe`). Unreconciled payments are listed in the admin (retry or resolve with a note).
-  An email alert goes to `AlertEmail` when something lands on that list. Disputes and failed refunds are recorded and alerted (see the README). Not built: uploading evidence files, a shopper-facing "payment pending" state, and payment on delayed methods that confirm days later.
+  An email alert goes to `AlertEmail` when something lands on that list. Disputes and failed refunds are recorded and alerted (see the README). Dispute evidence files are built. Not built: a shopper-facing "payment pending" state, and payment on delayed methods that confirm days later.
 - Shipping: a flat price per method (optionally free above a spend), or rates by destination country and basket weight. Zones (countries or postcode
   areas) and carriers with tracking links are built. Not built: rates by basket value or item count, dimensional weight, live rates and labels.
 - Tax: classes and per-country rates are built, prices are entered tax-exclusive; see "Tax: what is left" above.
