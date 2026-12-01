@@ -71,4 +71,27 @@ Each email is a template in Email > Email templates (SMTP) with its variables li
 
 A failing mail server never fails the request that triggered it: the order is still placed, and the failure is logged.
 
-The email is sent before the checkout response returns, so a slow provider slows checkout. Queue inside your sender if that matters.
+Without the outbox below, the email is sent before the checkout response returns, so a slow provider slows checkout, and an email that fails is lost.
+
+### The email outbox
+
+`PiranhaCommerce.Email.Outbox` stores each email in the database and sends it in the background. Callers still use `IEmailSender`; the outbox takes over whichever sender is registered when you add it, so **add its plugin after your email plugin**:
+
+```csharp
+.AddPlugin<SmtpEmailAdminPlugin>()
+.AddPlugin<EmailOutboxPlugin>()
+```
+
+Then add a migration in your host (it creates `email.EmailOutbox`). What it does:
+
+- A request that sends email only stores a row, so a slow or broken mail server no longer slows or affects checkout.
+- A failed send is tried again after 1 minute, 5 minutes, 15 minutes, 1 hour and 3 hours, then given up on and marked failed. A sender that throws `EmailNotDeliverableException` (not set up, no template for the key, not a valid address) is given up on at once.
+- Delivery is at least once: if the host stops between sending and recording it, the email goes again.
+- A stored email can hold a password-reset link, so its data is emptied as soon as it is sent or given up on, and finished rows are deleted after 14 days. Because the data is gone, a failed email cannot be sent again from the table; the shopper asks again.
+- A sign-in or reset link that arrives late may already have expired.
+- If the sender is not set up (or no sender is installed) nothing is stored, and callers see the same failure as before.
+- Several hosts can run it at once; each email is taken by one of them.
+
+Settings under `PiranhaCommerce:Email:Outbox`: `PollSeconds` (default 10; 0 turns the background sender off, and mail waits), `MaxAttempts` (5) and `RetentionDays` (14).
+
+Where a reset or verification email is requested through the API, a result of "sent" now means "stored for sending".

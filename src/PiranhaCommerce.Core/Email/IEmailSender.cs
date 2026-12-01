@@ -67,6 +67,18 @@ public interface IEmailSender
     Task SendAsync(EmailMessage message, CancellationToken ct = default);
 }
 
+/// <summary>
+/// A sender throws this when trying again cannot help: it is not set up, has no template for the key, or the address is not one it can send to.
+/// A queue gives up on the email at once instead of retrying it.
+/// </summary>
+public sealed class EmailNotDeliverableException(string message) : Exception(message);
+
+/// <summary>A sender that knows whether it is set up to send. A queue in front of it does not hold mail it could never send.</summary>
+public interface IConfigurableEmailSender
+{
+    bool IsConfigured { get; }
+}
+
 /// <summary>Registered when no real sender is: it records that an email was skipped, without its data (which may hold a reset link).</summary>
 internal sealed class NoEmailSender(ILogger<NoEmailSender> logger) : IEmailSender
 {

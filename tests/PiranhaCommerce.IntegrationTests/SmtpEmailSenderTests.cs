@@ -193,7 +193,7 @@ public class SmtpEmailSenderTests
     public async Task A_key_with_no_stored_or_shipped_wording_fails_clearly_and_sends_nothing()
     {
         await using var server = new FakeSmtpServer();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAsync<EmailNotDeliverableException>(() =>
             Sender(server).SendAsync(new EmailMessage("ada@example.com", "some.other.plugin", new Dictionary<string, object?>())));
         Assert.Contains("some.other.plugin", ex.Message);
         Assert.Empty(server.Received);
@@ -208,7 +208,7 @@ public class SmtpEmailSenderTests
     public async Task Anything_but_one_valid_recipient_is_refused_before_connecting(string to)
     {
         await using var server = new FakeSmtpServer();
-        await Assert.ThrowsAsync<ArgumentException>(() => Sender(server).SendAsync(new EmailMessage(to, "customer.set-password", ResetVariables())));
+        await Assert.ThrowsAsync<EmailNotDeliverableException>(() => Sender(server).SendAsync(new EmailMessage(to, "customer.set-password", ResetVariables())));
         Assert.Empty(server.Received);
     }
 
@@ -216,9 +216,9 @@ public class SmtpEmailSenderTests
     public async Task Missing_settings_and_an_unreachable_server_are_errors_the_caller_can_catch()
     {
         var message = new EmailMessage("ada@example.com", "customer.set-password", ResetVariables());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Sender(null, o => o.Host = null).SendAsync(message));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Sender(null, o => o.FromAddress = "nonsense").SendAsync(message));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Sender(null, o => o.ReplyToAddress = "nonsense").SendAsync(message));
+        await Assert.ThrowsAsync<EmailNotDeliverableException>(() => Sender(null, o => o.Host = null).SendAsync(message));
+        await Assert.ThrowsAsync<EmailNotDeliverableException>(() => Sender(null, o => o.FromAddress = "nonsense").SendAsync(message));
+        await Assert.ThrowsAsync<EmailNotDeliverableException>(() => Sender(null, o => o.ReplyToAddress = "nonsense").SendAsync(message));
         await Assert.ThrowsAnyAsync<Exception>(() => Sender(null).SendAsync(message)); // nothing listens on port 1
     }
 }

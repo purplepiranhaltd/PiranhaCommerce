@@ -72,6 +72,7 @@ public class PiranhaCommerceFactory: WebApplicationFactory<Program>, IAsyncLifet
         builder.UseSetting("PiranhaCommerce:Shop:AccountFormsPerMinute", "1000"); // every test shares one client address; tests of the limit lower it
         builder.UseSetting("PiranhaCommerce:SampleData:Enabled", "false"); // the tests share one database and count what is in it
         builder.UseSetting("PiranhaCommerce:Webhooks:PollSeconds", "0"); // tests drive the sender themselves; the background one must not post anywhere
+        builder.UseSetting("PiranhaCommerce:Email:Outbox:PollSeconds", "0"); // likewise for stored email
         if (AlertEmail is { } alert) builder.UseSetting("PiranhaCommerce:Ecommerce:AlertEmail", alert);
         foreach (var (key, value) in ExtraSettings) builder.UseSetting(key, value);
         // Mail goes to memory so tests can read the links and codes it would have carried.

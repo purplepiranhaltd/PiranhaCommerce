@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>A stored, retried outbox for PiranhaCommerce email: a message is saved first and sent in the background, so a mail server that is down does not lose it.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\PiranhaCommerce.Core\PiranhaCommerce.Core.csproj" />
+    <ProjectReference Include="..\PiranhaCommerce.Data\PiranhaCommerce.Data.csproj" />
+  </ItemGroup>
+</Project>

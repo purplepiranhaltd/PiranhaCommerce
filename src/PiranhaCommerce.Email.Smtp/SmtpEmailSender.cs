@@ -56,20 +56,22 @@ public sealed class SmtpEmailOptions
 /// Sends every platform email through an SMTP server. The words come from this package's own templates (edited in its admin section,
 /// or the shipped defaults) filled in with the message's variables. Scoped, because the templates are read from the database.
 /// </summary>
-public sealed class SmtpEmailSender(IOptions<SmtpEmailOptions> options, ISmtpTemplateStore templates, ILogger<SmtpEmailSender> logger) : IEmailSender
+public sealed class SmtpEmailSender(IOptions<SmtpEmailOptions> options, ISmtpTemplateStore templates, ILogger<SmtpEmailSender> logger) : IEmailSender, IConfigurableEmailSender
 {
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Options.Host);
+
     private SmtpEmailOptions Options => options.Value;
 
     public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
         var o = Options;
-        if (string.IsNullOrWhiteSpace(o.Host)) throw new InvalidOperationException("SMTP is not configured: PiranhaCommerce:Email:Smtp:Host is empty.");
-        if (!TryAddress(o.FromAddress, out var from)) throw new InvalidOperationException("SMTP is not configured: PiranhaCommerce:Email:Smtp:FromAddress is not a valid address.");
+        if (string.IsNullOrWhiteSpace(o.Host)) throw new EmailNotDeliverableException("SMTP is not configured: PiranhaCommerce:Email:Smtp:Host is empty.");
+        if (!TryAddress(o.FromAddress, out var from)) throw new EmailNotDeliverableException("SMTP is not configured: PiranhaCommerce:Email:Smtp:FromAddress is not a valid address.");
         if (!string.IsNullOrWhiteSpace(o.FromName)) from.Name = Clean(o.FromName);
 
         // One recipient, parsed as an address: a value like "a@x.com, b@y.com" or one carrying header text is refused rather than sent.
         if (!TryAddress(message.To, out var to) || (message.To ?? "").Contains(',') || (message.To ?? "").Contains(';'))
-            throw new ArgumentException("The recipient is not a single valid email address.", nameof(message));
+            throw new EmailNotDeliverableException("The recipient is not a single valid email address.");
 
         // An address that can never deliver (an erased customer's placeholder) is not worth a connection: skip it before touching the server.
         if (UndeliverableAddress.IsUndeliverable(message.To))
@@ -83,7 +85,7 @@ public sealed class SmtpEmailSender(IOptions<SmtpEmailOptions> options, ISmtpTem
         mime.To.Add(to);
         if (!string.IsNullOrWhiteSpace(o.ReplyToAddress))
         {
-            if (!TryAddress(o.ReplyToAddress, out var reply)) throw new InvalidOperationException("SMTP is not configured: PiranhaCommerce:Email:Smtp:ReplyToAddress is not a valid address.");
+            if (!TryAddress(o.ReplyToAddress, out var reply)) throw new EmailNotDeliverableException("SMTP is not configured: PiranhaCommerce:Email:Smtp:ReplyToAddress is not a valid address.");
             mime.ReplyTo.Add(reply);
         }
         var content = await RenderAsync(message, ct);
@@ -115,7 +117,7 @@ public sealed class SmtpEmailSender(IOptions<SmtpEmailOptions> options, ISmtpTem
         if (stored is null)
         {
             var fallback = SmtpTemplateDefaults.Find(message.TemplateKey)
-                ?? throw new InvalidOperationException($"There is no SMTP template for \"{message.TemplateKey}\". Write one in the admin under Email > Templates.");
+                ?? throw new EmailNotDeliverableException($"There is no SMTP template for \"{message.TemplateKey}\". Write one in the admin under Email > Templates.");
             (subject, text, html) = (fallback.Subject, fallback.TextBody, fallback.HtmlBody);
         }
 
