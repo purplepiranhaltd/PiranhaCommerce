@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Core.Validation;
 using PiranhaCommerce.Customers;
@@ -12,11 +13,18 @@ public sealed class SampleDataOptions
 
     /// <summary>Fills an empty shop with the sample cosmetics catalogue at startup. For development and demonstrations only.</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Whether the three sample shoppers can sign in, with the password in <c>SampleCatalogue</c>. That password is public, so this is off unless a host
+    /// turns it on (local development does). When off, any sign-in they have is removed at every start, and their names are put back: on a shop anyone
+    /// can reach, a shared account lets one visitor change it or lock the others out. Visitors can register accounts of their own.
+    /// </summary>
+    public bool ShopperSignIn { get; set; }
 }
 
 /// <summary>
 /// Fills the shop with a small invented cosmetics catalogue (brand "Petalwick"): categories, products with shades and sizes, pictures drawn on the fly,
-/// stock, a sale, a promo code, delivery zones with rates, VAT, three shoppers and some reviews. Everything goes through the same services the API and admin
+/// stock, a sale, a promo code, delivery zones with rates, VAT, three shoppers (see <see cref="SampleDataOptions.ShopperSignIn"/>) and some reviews. Everything goes through the same services the API and admin
 /// use, so the sample exercises the real rules. Safe to run again: anything already there (found by its address, code or name) is left alone.
 /// </summary>
 public sealed class SampleDataSeeder(
@@ -215,19 +223,30 @@ public sealed class SampleDataSeeder(
         }
     }
 
-    private static async Task SeedShoppersAndReviewsAsync(IServiceProvider sp, Dictionary<string, Guid> productIds, CancellationToken ct)
+    private async Task SeedShoppersAndReviewsAsync(IServiceProvider sp, Dictionary<string, Guid> productIds, CancellationToken ct)
     {
         var customers = sp.GetRequiredService<ICustomerService>();
         var accounts = sp.GetRequiredService<ICustomerAccountService>();
         var reviews = sp.GetRequiredService<IReviewService>();
+        var canSignIn = sp.GetRequiredService<IOptions<SampleDataOptions>>().Value.ShopperSignIn;
+        var signIns = sp.GetRequiredService<ICustomerSignInAdminService>();
 
         var shopperIds = new List<Guid>();
         foreach (var s in SampleCatalogue.Shoppers)
         {
             var found = (await customers.ListAsync(1, 5, s.Email, ct)).Items.FirstOrDefault(c => c.Email.Equals(s.Email, StringComparison.OrdinalIgnoreCase));
-            if (found is not null) { shopperIds.Add(found.Id); continue; }
-            var profile = await accounts.RegisterAsync(new RegisterInput { Email = s.Email, Password = SampleCatalogue.ShopperPassword, FirstName = s.FirstName, LastName = s.LastName }, ct);
-            shopperIds.Add(profile.Id);
+            Guid id;
+            if (found is not null) id = found.Id;
+            else if (canSignIn)
+                id = (await accounts.RegisterAsync(new RegisterInput { Email = s.Email, Password = SampleCatalogue.ShopperPassword, FirstName = s.FirstName, LastName = s.LastName }, ct)).Id;
+            else
+                id = (await customers.CreateAsync(new CustomerInput { Email = s.Email, FirstName = s.FirstName, LastName = s.LastName }, ct)).Id;
+            shopperIds.Add(id);
+
+            if (canSignIn) continue;
+            // Removing the sign-in also ends any session that is open on it. The customer stays, and so do their reviews.
+            if (await signIns.RemoveAsync(id, "sample data", ct)) log.LogInformation("Sample data: removed the sign-in of a sample shopper.");
+            await accounts.UpdateProfileAsync(id, new ProfileInput { FirstName = s.FirstName, LastName = s.LastName }, ct);
         }
 
         foreach (var (slug, shopper, rating, title, body) in SampleCatalogue.Reviews)

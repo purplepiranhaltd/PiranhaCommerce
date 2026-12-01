@@ -55,7 +55,7 @@ The sample host can fill an empty shop with a small, invented cosmetics catalogu
 
 ## Switching it on
 
-The data is created at startup when `PiranhaCommerce:SampleData:Enabled` is `true`. It is on in `appsettings.Development.json` and off everywhere else, and it only ever runs when the host is in the Development environment. Running it again adds nothing twice: each category, product, zone, method, code, sale and shopper is looked up first and left alone if it is there.
+The data is created at startup when `PiranhaCommerce:SampleData:Enabled` is `true`. It is on in `appsettings.Development.json` and off everywhere else, and it only runs when the host is in the Development environment or sets `PiranhaCommerce:Demo:SeedOnStartup` (the hosted demo does). Running it again adds nothing twice: each category, product, zone, method, code, sale and shopper is looked up first and left alone if it is there.
 
 To start again from nothing, drop the development database (`dotnet ef database drop` in the sample project) and run the host.
 
@@ -67,7 +67,18 @@ To start again from nothing, drop the development database (`dotnet ef database 
 - **Delivery and tax:** a United Kingdom zone and a rest-of-the-world zone, three delivery methods priced by zone (standard delivery is free over 40.00), and VAT at 20% for the UK.
 - **Discounts:** the promo code `WELCOME10` (10% off orders of 20.00 or more), a 20% sale on everything in Eyes, and a quantity price on lip liners (15% off for three or more).
 - **Suggestions:** related and cross-sell products for the lip, face and skin ranges.
-- **Shoppers and reviews:** three sample accounts, each with the password `Demo-Passw0rd!`, and a handful of approved reviews. The addresses are `demo@example.com`, `maya@example.com` and `jess@example.com`. This password is for local development only.
+- **Shoppers and reviews:** three sample accounts, and a handful of approved reviews. The addresses are `demo@example.com`, `maya@example.com` and `jess@example.com`. In local development each can sign in with the password `Demo-Passw0rd!`.
+
+## Hosting the sample where others can reach it
+
+The password above is public, so the sample shoppers can sign in only when `PiranhaCommerce:SampleData:ShopperSignIn` is `true`, which only `appsettings.Development.json` sets. Without it they have no sign-in: at every start the seeder removes any they have and puts their names back. Their reviews stay. Visitors register accounts of their own. The hosted demo works this way, and has no shared account.
+
+The hosted demo also sets:
+
+- `PiranhaCommerce:Ecommerce:UnpaidOrderHours` to `1`. Nothing can be paid for there, so unpaid orders are cancelled and their stock put back.
+- `PiranhaCommerce:Shop:DemoNotice` to `true`, which shows a banner asking visitors not to enter real details.
+
+New reviews already wait for approval (`ReviewsNeedApproval`), so what a visitor writes is not shown to others. These settings do not remove the accounts, addresses or orders that visitors create.
 
 ## Using it in your own tests
 

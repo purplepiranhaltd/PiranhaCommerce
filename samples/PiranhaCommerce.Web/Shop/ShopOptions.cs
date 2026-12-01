@@ -11,6 +11,9 @@ public sealed class ShopOptions
     /// <summary>The country prices are shown for (with tax). Real shops would take this from the shopper's delivery address.</summary>
     public string CountryCode { get; set; } = "GB";
 
+    /// <summary>Shows a banner saying this is a demonstration and asking visitors not to enter real personal details. For a public demo.</summary>
+    public bool DemoNotice { get; set; }
+
     /// <summary>How many form posts (add to basket, checkout and so on) one client may make a minute. Starting a basket costs a database row, so this stops a script filling the table.</summary>
     public int FormsPerMinute { get; set; } = 120;
 

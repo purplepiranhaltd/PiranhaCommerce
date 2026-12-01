@@ -116,6 +116,8 @@ module shop 'modules/webapp.bicep' = {
       PiranhaCommerce__SampleData__Enabled: string(productionDemoSeed)
       Analytics__PlausibleDomain: shopPlausibleDomain
       Hosting__NoIndex: 'true' // the live demo too: its made-up shop should not turn up in searches
+      PiranhaCommerce__Ecommerce__UnpaidOrderHours: '1' // nothing can be paid for here: this puts the stock back, so visitors cannot sell the shop out
+      PiranhaCommerce__Shop__DemoNotice: 'true'
       Analytics__PlausibleHost: plausibleHost
     })
     stagingSettings: union(common, {
@@ -129,6 +131,8 @@ module shop 'modules/webapp.bicep' = {
       Analytics__PlausibleDomain: ''
       Analytics__PlausibleHost: plausibleHost
       Hosting__NoIndex: 'true'
+      PiranhaCommerce__Ecommerce__UnpaidOrderHours: '1'
+      PiranhaCommerce__Shop__DemoNotice: 'true'
     })
     tags: tags
   }

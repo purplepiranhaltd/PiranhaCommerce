@@ -2,6 +2,14 @@
 @inject ShopFront Front
 @inject Microsoft.Extensions.Options.IOptions<ShopOptions> Options
 
+@if (Options.Value.DemoNotice)
+{
+    <p class="demo-notice" role="note">
+        <strong>This is a demonstration shop.</strong> Orders are not real and nothing will be sent. Please do not enter real personal details.
+        To try the account features, register with a made-up name, an example.com address and a password you do not use anywhere else.
+    </p>
+}
+
 <header class="top">
     <div class="wrap bar">
         <a class="brand" href="/">@Options.Value.Name</a>

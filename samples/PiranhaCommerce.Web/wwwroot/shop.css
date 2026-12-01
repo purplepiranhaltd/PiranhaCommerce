@@ -80,6 +80,7 @@ main { min-height: 60vh; padding-bottom: 3rem; }
 .stock.in { color: var(--ok); }
 .stock.out { color: var(--accent); }
 
+.demo-notice { margin: 0; padding: .55rem 1rem; text-align: center; font-size: .9rem; background: var(--card); border-bottom: 2px solid var(--accent); }
 .foot { border-top: 1px solid var(--line); padding: 1.5rem 0; color: var(--muted); font-size: .9rem; }
 
 .basket-link { white-space: nowrap; font-weight: 600; text-decoration: none; color: var(--ink); }
