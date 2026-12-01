@@ -26,7 +26,7 @@ REPO="purplepiranhaltd/PiranhaCommerce"
 APP_NAME="github-piranhacommerce-deploy"
 
 
-# Running a deployment in a resource group needs the right to deploy, which roles such as "SQL DB Contributor" or "DNS Zone Contributor" do not include.
+# Running a deployment in a resource group needs the right to deploy, which roles such as "DNS Zone Contributor" or the SQL roles below do not include.
 # A custom role gives only that (and reading the group), assignable to that one resource group.
 grant_deployments() {  # subscription, resource group
   local sub="$1" rg="$2" role="PiranhaCommerce deployments ($2)" scope="/subscriptions/$1/resourceGroups/$2"
@@ -86,28 +86,45 @@ for zone in piranhacommerce.com piranhacommerce.co.uk; do
 done
 grant_deployments "$APP_SUB" PROD-DNS   # the DNS records are deployed in a nested deployment there
 
-echo "5. Access in the SQL subscription: create the two databases"
+echo "5. The two databases, and access in the SQL subscription"
 SQL_ID="/subscriptions/$SQL_SUB/resourceGroups/$SQL_RG/providers/Microsoft.Sql/servers/$SQL_SERVER"
-az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "SQL DB Contributor" --scope "$SQL_ID" --output none
-grant_deployments "$SQL_SUB" "$SQL_RG"
+# You create them here, as yourself, so that the pipeline never needs a role that covers the whole server: other databases live on it.
+# (Roles such as "SQL DB Contributor" on a server let their holder change and delete every database on it.)
+az deployment group create --subscription "$SQL_SUB" --resource-group "$SQL_RG" --name piranhacommerce-sql   --template-file "$(dirname "$0")/sql.bicep" --parameters serverName="$SQL_SERVER" poolName="$SQL_POOL" --output none
 
+# Creates a custom role in the SQL subscription if it is not there yet. It can be assigned only inside the SQL resource group.
+define_sql_role() {  # name, description, actions as a JSON list without brackets
+  if [ -z "$(az role definition list --subscription "$SQL_SUB" --name "$1" --query "[].name" -o tsv)" ]; then
+    az role definition create --subscription "$SQL_SUB" --output none       --role-definition "{\"Name\":\"$1\",\"Description\":\"$2\",\"Actions\":[$3],\"AssignableScopes\":[\"/subscriptions/$SQL_SUB/resourceGroups/$SQL_RG\"]}"
+  fi
+}
+assign_role() {  # role, scope
+  # A new role can take a short while to be visible everywhere.
+  for attempt in 1 2 3 4 5 6 7 8 9; do
+    if az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "$1" --scope "$2" --output none 2>/dev/null; then return 0; fi
+    sleep 20
+  done
+  echo "Could not assign the role $1" >&2; return 1
+}
+
+define_sql_role "PiranhaCommerce SQL server read" "Read the SQL server and its elastic pools, as deploying the databases needs. Changes nothing."   '"Microsoft.Sql/servers/read","Microsoft.Sql/servers/elasticPools/read"'
+define_sql_role "PiranhaCommerce SQL databases" "Read and update a database. Assigned to individual databases only."   '"Microsoft.Sql/servers/databases/read","Microsoft.Sql/servers/databases/write"'
 # A migration may need to let its GitHub runner through the SQL firewall for a few minutes. Azure cannot limit this to certain rule names or
 # addresses: whoever holds it can open or remove any firewall rule on the server. The pipeline's script only touches rules named "github-deploy-*".
-FIREWALL_ROLE="PiranhaCommerce SQL firewall"
-if [ -z "$(az role definition list --subscription "$SQL_SUB" --name "$FIREWALL_ROLE" --query "[].name" -o tsv)" ]; then
-  az role definition create --subscription "$SQL_SUB" --output none --role-definition "{\"Name\":\"$FIREWALL_ROLE\",\"Description\":\"Read, add and remove the SQL server's firewall rules. Nothing else.\",\"Actions\":[\"Microsoft.Sql/servers/firewallRules/read\",\"Microsoft.Sql/servers/firewallRules/write\",\"Microsoft.Sql/servers/firewallRules/delete\"],\"AssignableScopes\":[\"/subscriptions/$SQL_SUB/resourceGroups/$SQL_RG\"]}"
-fi
-for attempt in 1 2 3 4 5 6; do
-  if az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "$FIREWALL_ROLE" --scope "$SQL_ID" --output none 2>/dev/null; then break; fi
-  if [ "$attempt" = 6 ]; then echo "Could not assign the role $FIREWALL_ROLE" >&2; exit 1; fi
-  sleep 20
+define_sql_role "PiranhaCommerce SQL firewall" "Read, add and remove the SQL server's firewall rules. Nothing else."   '"Microsoft.Sql/servers/firewallRules/read","Microsoft.Sql/servers/firewallRules/write","Microsoft.Sql/servers/firewallRules/delete"'
+
+assign_role "PiranhaCommerce SQL server read" "$SQL_ID"
+assign_role "PiranhaCommerce SQL firewall" "$SQL_ID"
+for database in piranhacommerce_live piranhacommerce_staging; do   # these two and no other
+  assign_role "PiranhaCommerce SQL databases" "$SQL_ID/databases/$database"
 done
+grant_deployments "$SQL_SUB" "$SQL_RG"
 
 TENANT_ID=$(az account show --query tenantId -o tsv)
 cat <<EOF
 
 Done. Two more steps are yours, in order:
-  a) Run the "Infrastructure" workflow once. It creates the web apps, storage and the two databases.
+  a) Run the "Infrastructure" workflow once. It creates the web apps and storage.
   b) In EACH of the two new databases (piranhacommerce_staging, piranhacommerce_live) run infra/sql/grant-access.sql yourself, as an Entra
      administrator of the SQL server. The pipeline is deliberately NOT a server administrator: it only becomes db_owner of these two databases.
 

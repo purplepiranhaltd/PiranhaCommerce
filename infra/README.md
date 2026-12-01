@@ -42,7 +42,7 @@ The pipeline needs the custom role "PiranhaCommerce SQL firewall" (made by `boot
 
 - `app.bicep`: web apps, slots, storage and role assignments (deploys to resource group `PiranhaCommerce`, app subscription).
 - `sql.bicep`: the two databases (deploys to `PROD-SQL`, SQL subscription).
-- `bootstrap.sh`: one-time, run by you. Creates the resource group and the GitHub sign-in (an app registration with federated credentials, no secret), with least-privilege roles.
+- `bootstrap.sh`: one-time, run by you. Creates the resource group, the two databases and the GitHub sign-in (an app registration with federated credentials, no secret), with narrowly scoped roles. In the SQL subscription the pipeline can read the server and its pool, update only its own two databases, deploy into the resource group, and manage the server's firewall rules (see above). It has no role that lets it change or delete other databases.
 - `sql/grant-access.sql`: one-time, run by you in each new database as an Entra administrator. Gives the pipeline `db_owner` of that database only, and each app identity read/write.
 
 ## Order
