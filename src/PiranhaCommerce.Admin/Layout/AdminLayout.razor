@@ -1,7 +1,8 @@
 @inherits LayoutComponentBase
 
+<a class="pc-skip" href="#main">Skip to main content</a>
 <div class="pc-shell">
-    <aside class="pc-sidebar">
+    <aside class="pc-sidebar" aria-label="Admin menu">
         <a class="pc-brand" href="/admin" aria-label="PiranhaCommerce"><img src="_content/PiranhaCommerce.Admin/logo-mark.svg" alt="" width="44" height="22" /><span><span class="w1">Piranha</span><span class="w2">Commerce</span></span></a>
         <AdminNavMenu />
         <div class="pc-user">
@@ -14,5 +15,5 @@
             <PiranhaCommerce.Admin.Components.Attribution />
         </div>
     </aside>
-    <main class="pc-main">@Body</main>
+    <main class="pc-main" id="main" tabindex="-1">@Body</main>
 </div>

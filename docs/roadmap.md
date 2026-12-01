@@ -64,7 +64,7 @@ Also open from the comparison, with where each stands:
   - Design the ecommerce events once, as one contract both plugins (and any other) listen to.
 - **Operations:** message queueing with retries, a scheduled task view, search-engine integration (Elasticsearch and the like), and a shared (Redis) rate limiter.
 - **Selling through others:** multi-store and vendors who sign in to manage their own products and orders (item 10).
-- **Ecosystem and accessibility:** nopCommerce has fifteen-plus years in production, a plugin and theme marketplace and a partner network, and 4.90 added accessibility changes for the European Accessibility Act. PiranhaCommerce has none of these; an accessibility pass on the admin and the sample shop is worth doing.
+- **Ecosystem and accessibility:** nopCommerce has fifteen-plus years in production, a plugin and theme marketplace and a partner network, and 4.90 added accessibility changes for the European Accessibility Act. PiranhaCommerce has none of these. An accessibility pass on the admin and the sample shop was done on 1 December 2026 (see the sample shop guide): automated checks are clean, but it is not an audit against the European Accessibility Act, and nobody has yet used it with a screen reader.
 
 Where PiranhaCommerce is ahead or different: weighed and fractional stock, locations and transfers with a ledger, low-stock alerts, payment reconciliation and disputes, shopper and staff
 privacy tools (export and erasure), reviews with photos, shop replies and helpful votes, an API for everything with signed webhooks and an audit log, specifications with filter

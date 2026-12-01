@@ -24,7 +24,7 @@ else
 {
     <h2>Staff</h2>
     <table class="pc-table">
-        <thead><tr><th>Person</th><th>Roles</th><th></th></tr></thead>
+        <thead><tr><th>Person</th><th>Roles</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
         <tbody>
         @foreach (var u in _staff)
         {
@@ -58,7 +58,7 @@ else
 
     <h2>Roles</h2>
     <table class="pc-table">
-        <thead><tr><th>Role</th><th>People</th><th>Can</th><th></th></tr></thead>
+        <thead><tr><th>Role</th><th>People</th><th>Can</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
         <tbody>
         @foreach (var r in _roles)
         {

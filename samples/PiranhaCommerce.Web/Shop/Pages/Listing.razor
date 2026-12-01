@@ -76,7 +76,7 @@
             <div class="grid">
                 @foreach (var p in _result.Items)
                 {
-                    <ProductCard Name="@p.Name" Slug="@p.Slug" ImageUrl="@p.Image?.Url" ImageAlt="@(p.Image?.AltText ?? p.Name)" Now="@Money.Now(p.Price)" Was="@Money.Was(p.Price)"
+                    <ProductCard Level="2" Name="@p.Name" Slug="@p.Slug" ImageUrl="@p.Image?.Url" ImageAlt="@(p.Image?.AltText ?? p.Name)" Now="@Money.Now(p.Price)" Was="@Money.Was(p.Price)"
                                  Currency="@Ecommerce.Value.Currency" From="@p.HasVariants" Available="@p.Available" Left="@p.Left" Brand="@p.Brand?.Name" ReviewCount="@p.ReviewCount" ReviewAverage="@p.ReviewAverage" />
                 }
             </div>

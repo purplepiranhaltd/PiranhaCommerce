@@ -26,7 +26,7 @@ else
 {
     <table class="pc-table">
         <thead>
-        <tr><th>Staff</th>@foreach (var l in _locations) { <th title="@l.Name">@l.Code</th> }<th></th></tr>
+        <tr><th>Staff</th>@foreach (var l in _locations) { <th title="@l.Name">@l.Code</th> }<th><span class="pc-sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
         @foreach (var u in _users)

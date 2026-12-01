@@ -1,6 +1,6 @@
 @import url("https://use.typekit.net/ayu6ujj.css");  /* Adobe Fonts: Urbana, used for the wordmark only */
 :root {
-  --bg: #f6f7f9; --surface: #fff; --text: #1b1f27; --muted: #5d6675; --line: #dde1e8;
+  --bg: #f6f7f9; --surface: #fff; --text: #1b1f27; --muted: #5d6675; --line: #dde1e8; --field: #7b8494;
   --brand: #c80f5a; --brand-text: #fff; --danger: #b3261e; --sidebar: #1d1d1b; --sidebar-text: #f0ebe9; --pink: #e61b72; --amber: #f8b133;
 }
 @media (prefers-color-scheme: dark) {
@@ -43,7 +43,7 @@ button, .pc-button { font: inherit; background: var(--brand); color: var(--brand
 button.secondary, .pc-button.secondary { background: transparent; color: var(--brand); border: 1px solid var(--line); }
 button.danger { background: var(--danger); color: #fff; }
 button.pc-link { background: none; color: var(--sidebar-text); padding: 0; text-decoration: underline; text-align: left; }
-input, textarea { font: inherit; width: 100%; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
+input, textarea { font: inherit; width: 100%; padding: .45rem .6rem; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--text); }
 label { display: block; margin-bottom: .75rem; font-weight: 500; }
 label input[type=checkbox] { width: auto; margin-right: .4rem; }
 .pc-toolbar { display: flex; gap: .5rem; margin-bottom: 1rem; align-items: center; }
@@ -73,3 +73,7 @@ label input[type=checkbox] { width: auto; margin-right: .4rem; }
 
 .pc-attribution { font-size: .8rem; opacity: .85; }
 .pc-login-attribution { text-align: center; margin: 1rem 0; }
+.pc-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.pc-skip { position: absolute; left: .5rem; top: -4rem; z-index: 100; padding: .6rem 1rem; background: var(--brand); color: var(--brand-text); border-radius: 6px; font-weight: 600; }
+.pc-skip:focus { top: .5rem; }
+.pc-main:focus { outline: none; }

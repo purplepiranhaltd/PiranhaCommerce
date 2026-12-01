@@ -34,7 +34,7 @@ else if (_sales.Count == 0)
 else
 {
     <table class="pc-table">
-        <thead><tr><th>Name</th><th>Runs</th><th style="text-align:right">% off</th><th>Covers</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Runs</th><th style="text-align:right">% off</th><th>Covers</th><th>Status</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
         <tbody>
         @foreach (var s in _sales)
         {
@@ -89,7 +89,7 @@ else
         @if (_current.Products.Count > 0)
         {
             <table class="pc-table">
-                <thead><tr><th>Product</th><th style="text-align:right">Regular</th><th style="width:9rem">Sale price</th><th></th></tr></thead>
+                <thead><tr><th>Product</th><th style="text-align:right">Regular</th><th style="width:9rem">Sale price</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
                 <tbody>
                 @foreach (var p in _current.Products)
                 {

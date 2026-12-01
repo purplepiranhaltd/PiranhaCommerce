@@ -69,6 +69,12 @@ To start again from nothing, drop the development database (`dotnet ef database 
 - **Suggestions:** related and cross-sell products for the lip, face and skin ranges.
 - **Shoppers and reviews:** three sample accounts, and a handful of approved reviews. The addresses are `demo@example.com`, `maya@example.com` and `jess@example.com`. In local development each can sign in with the password `Demo-Passw0rd!`.
 
+## Accessibility
+
+The sample shop and the admin were checked against WCAG 2.2 level AA on 1 December 2026 with axe-core in a real browser, across the shop (signed out and signed in, basket and checkout) and about thirty-five admin pages, in light and dark colours: no violations remain. Things the check found and fixed: a skip-to-content link in both, a main area on the admin sign-in page, heading order on product lists, colour contrast of review stars, unnamed links and table columns, and form fields whose borders were too faint. The shop's main pages also fit a 320 pixel wide screen without sideways scrolling; the admin was not checked on narrow screens.
+
+What this does not cover: automated tools find roughly a third of the problems that matter. Nobody has yet used either with a screen reader or with only a keyboard for a whole purchase, and this is not a conformity audit for the European Accessibility Act. If you build your own storefront on the API, that front end is yours to check.
+
 ## Hosting the sample where others can reach it
 
 The password above is public, so the sample shoppers can sign in only when `PiranhaCommerce:SampleData:ShopperSignIn` is `true`, which only `appsettings.Development.json` sets. Without it they have no sign-in: at every start the seeder removes any they have and puts their names back. Their reviews stay. Visitors register accounts of their own. The hosted demo works this way, and has no shared account.

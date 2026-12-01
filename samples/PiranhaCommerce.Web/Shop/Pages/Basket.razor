@@ -19,7 +19,7 @@
                 @foreach (var l in _view.Lines)
                 {
                     <li class="@(l.Line.Available ? "" : "gone")">
-                        <a class="thumb" href="/product/@l.Slug?variant=@l.Line.ProductId">
+                        <a class="thumb" href="/product/@l.Slug?variant=@l.Line.ProductId" aria-hidden="true" tabindex="-1">
                             @if (l.Image is not null) { <img src="@Money.Image(l.Image.Url, 160)" alt="" width="80" height="80" /> }
                         </a>
                         <div class="what">

@@ -8,7 +8,7 @@
         else if (Sale) { <span class="badge sale">Sale</span> }
     </div>
     @if (!string.IsNullOrWhiteSpace(Brand)) { <p class="brand">@Brand</p> }
-    <h3>@Name</h3>
+    @if (Level == 2) { <h2>@Name</h2> } else { <h3>@Name</h3> }
     @if (ReviewCount > 0)
     {
         <p class="rating"><span aria-hidden="true">@Money.Stars(ReviewAverage)</span> <span class="muted">(@ReviewCount)</span></p>
@@ -22,6 +22,8 @@
 </a>
 
 @code {
+    /// <summary>The heading level of the name: 3 under a section heading (the default), 2 on a page whose cards follow the page title.</summary>
+    [Parameter] public int Level { get; set; } = 3;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter, EditorRequired] public string? Slug { get; set; }
     [Parameter] public string? ImageUrl { get; set; }

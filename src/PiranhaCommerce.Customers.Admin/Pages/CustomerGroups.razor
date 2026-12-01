@@ -44,7 +44,7 @@ else if (_groups.Count == 0)
 else
 {
     <table class="pc-table">
-        <thead><tr><th>Name</th><th>Description</th><th style="text-align:right">% off</th><th style="text-align:right">Customers</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Description</th><th style="text-align:right">% off</th><th style="text-align:right">Customers</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
         <tbody>
         @foreach (var g in _groups)
         {
@@ -84,7 +84,7 @@ else
         else if (_members is not null)
         {
             <table class="pc-table">
-                <thead><tr><th>Email</th><th>Name</th><th>Added</th><th></th></tr></thead>
+                <thead><tr><th>Email</th><th>Name</th><th>Added</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
                 <tbody>
                 @foreach (var m in _members)
                 {
