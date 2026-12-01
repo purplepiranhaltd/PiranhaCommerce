@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Mailjet email sender for PiranhaCommerce: each platform email is sent with a Mailjet template you design in Mailjet, filled in with the email's data.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\PiranhaCommerce.Core\PiranhaCommerce.Core.csproj" />
+    <ProjectReference Include="..\PiranhaCommerce.Api\PiranhaCommerce.Api.csproj" />
+  </ItemGroup>
+</Project>

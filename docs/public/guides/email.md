@@ -47,9 +47,26 @@ Server certificates are always validated. The recipient must be exactly one vali
 
 **In development**, run a mail catcher such as smtp4dev or Papercut and set `Security` to `None`.
 
-### A provider with its own templates (Mailjet, planned)
+### Mailjet
 
-Its package maps each key from `IEmailTemplateCatalog` to a template id and sends the variables. The words are edited in the provider's own admin, so with it installed (instead of SMTP) there is no template section here.
+`PiranhaCommerce.Email.Mailjet` sends each email through Mailjet's Send API (v3.1) using a **template you design in Mailjet**. The words live there, so with it installed instead of SMTP there is no template editor here. Add `MailjetEmailPlugin` in place of the SMTP plugin (and before the email outbox).
+
+**Settings** under `PiranhaCommerce:Email:Mailjet`:
+
+| Setting | |
+|---|---|
+| `ApiKey`, `SecretKey` | From your Mailjet account. Keep the secret key out of source control (an environment variable or a secret store). |
+| `FromAddress`, `FromName` | The sender. Mailjet only sends from an address or domain you have validated in Mailjet. |
+| `ReplyToAddress` | Optional. |
+| `Templates` | Which Mailjet template each email uses: the email's key and the template's numeric id, e.g. `Templates:order.confirmation = 1234567`. **An email with no entry is not sent** (it fails at once and shows under Failed emails). |
+| `Subjects` | Optional subject lines by key, in place of the template's own. Plain text only. |
+| `TemplateErrorReportingAddress` | Optional. Mailjet reports a mistake in a template (a misspelt variable) to this address, and does not deliver that email. |
+
+**Building the templates.** Every email has a key and a list of named variables (the same ones the SMTP templates use). `GET /api/v1/email/mailjet/templates` lists each email with its variables, a description and sample values, and which Mailjet template it is linked to (`null` when none). Build a template in Mailjet that uses those names, with Mailjet's template language switched on (the package always asks for it), then add its id to `Templates`. Variables are sent as JSON: text, numbers, true/false, and lists of those (an order's `lines`, for example, is a list of objects). A variable with no value is left out, so it is empty in the template. See Mailjet's template-language documentation for how to print, loop over and test variables. This package has not been tried against a live Mailjet account yet (its tests use a stand-in), so check each template with Mailjet's preview or a test order.
+
+**Failures.** A 4xx answer other than "too many requests" (wrong key, a template Mailjet will not send, an address it refuses) is given up on at once, because trying again cannot help; fix it and use **Send again** on the Failed emails page. Too many requests, a 5xx, a timeout or no answer are tried again. The error shown is Mailjet's own code and message; the customer's data is not repeated in it.
+
+With the sample host, set `PiranhaCommerce:Email:Provider` to `Mailjet` to use it in place of SMTP.
 
 ## What gets sent today
 
@@ -65,7 +82,7 @@ Order update emails go out after the change is saved. Marking an order completed
 
 Staff and shoppers also get email for returns, disputes, low stock, review replies, back-in-stock requests, email verification and unreconciled payments; each is described on the page of the feature that sends it.
 
-Each email is a template in Email > Email templates (SMTP) with its variables listed there. The variable names are the contract for other senders.
+Each email is a template in Email > Email templates (SMTP) with its variables listed there. The variable names are the contract for other senders, including Mailjet (see its API list above).
 
 ## Failures and speed
 

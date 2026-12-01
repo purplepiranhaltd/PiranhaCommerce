@@ -47,10 +47,17 @@ commerce
     .AddPlugin<PiranhaCommerce.Payments.Stripe.StripePlugin>() // inert until PiranhaCommerce:Stripe keys are set
     .AddPlugin<PiranhaCommerce.Customers.SocialSignIn.SocialSignInPlugin>() // inert until a provider is set under PiranhaCommerce:Customers:Social:Providers
     .AddPlugin<PiranhaCommerce.Customers.SocialSignIn.Admin.SocialSignInAdminPlugin>() // linked social accounts on the customer page
-    .AddPlugin<PiranhaCommerce.Email.Smtp.Admin.SmtpEmailAdminPlugin>() // SMTP sending (needs PiranhaCommerce:Email:Smtp settings) and its template editor
-    .AddPlugin<PiranhaCommerce.Email.Outbox.Admin.EmailOutboxAdminPlugin>() // stores email and sends it in the background with retries, and lists failed ones (Email > Failed emails); keep it after the email plugin above
     .AddPlugin<PiranhaCommerce.Imaging.Skia.SkiaImagingPlugin>() // makes sizes of product images
     .AddPlugin<WarrantyPlugin>();
+
+// Email: SMTP with a template editor (needs PiranhaCommerce:Email:Smtp settings), or Mailjet templates when PiranhaCommerce:Email:Provider is Mailjet
+// (needs PiranhaCommerce:Email:Mailjet settings). The outbox goes AFTER the sender: it stores email and sends it in the background with retries,
+// and lists failed ones (Email > Failed emails).
+if (builder.Configuration["PiranhaCommerce:Email:Provider"] == "Mailjet")
+    commerce.AddPlugin<PiranhaCommerce.Email.Mailjet.MailjetEmailPlugin>();
+else
+    commerce.AddPlugin<PiranhaCommerce.Email.Smtp.Admin.SmtpEmailAdminPlugin>();
+commerce.AddPlugin<PiranhaCommerce.Email.Outbox.Admin.EmailOutboxAdminPlugin>();
 
 // Uploaded files: Azure Blob Storage when PiranhaCommerce:Storage:Provider is AzureBlob (the hosted demo), otherwise a folder on disk
 // (PiranhaCommerce:Storage:LocalDisk:Path, default App_Data/files).

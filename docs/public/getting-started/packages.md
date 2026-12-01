@@ -29,6 +29,7 @@ description: What each package does.
 | `PiranhaCommerce.Webhooks.Admin` | The Webhooks page. |
 | `PiranhaCommerce.Email.Smtp` | Sends email through any SMTP server, with editable templates. Optional: until an email sender is registered, mail is not sent. |
 | `PiranhaCommerce.Email.Smtp.Admin` | The Email templates page. |
+| `PiranhaCommerce.Email.Mailjet` | Sends email with templates you design in Mailjet. Use it instead of SMTP. |
 | `PiranhaCommerce.Email.Outbox` | Stores email and sends it in the background with retries, so a failing mail server loses nothing. Optional; add it after your email plugin. |
 | `PiranhaCommerce.Email.Outbox.Admin` | The Failed emails page, with Send again. |
 | `PiranhaCommerce.Payments.Stripe` | Card payments through Stripe Checkout, refunds and disputes. Inert until its keys are set. |

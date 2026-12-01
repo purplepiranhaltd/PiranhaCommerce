@@ -25,6 +25,7 @@
     <Project Path="src/PiranhaCommerce.Data.SqlServer/PiranhaCommerce.Data.SqlServer.csproj" />
     <Project Path="src/PiranhaCommerce.Data/PiranhaCommerce.Data.csproj" />
     <Project Path="src/PiranhaCommerce.Ecommerce.Admin/PiranhaCommerce.Ecommerce.Admin.csproj" />
+    <Project Path="src/PiranhaCommerce.Email.Mailjet/PiranhaCommerce.Email.Mailjet.csproj" />
     <Project Path="src/PiranhaCommerce.Email.Outbox.Admin/PiranhaCommerce.Email.Outbox.Admin.csproj" />
     <Project Path="src/PiranhaCommerce.Email.Outbox/PiranhaCommerce.Email.Outbox.csproj" />
     <Project Path="src/PiranhaCommerce.Email.Smtp.Admin/PiranhaCommerce.Email.Smtp.Admin.csproj" />
