@@ -1,0 +1,56 @@
+@* Choose a location and the roles to give there, from what the signed-in person may give. *@
+@using PiranhaCommerce.Core.Identity
+
+<label>Location
+    <select value="@Value.LocationId" @onchange="Choose">
+        @foreach (var c in Choices)
+        {
+            <option value="@c.LocationId">@(new string(' ', c.Depth * 3))@c.Name (@c.Code)</option>
+        }
+    </select>
+</label>
+@if (Current is { } here)
+{
+    @foreach (var name in here.Roles)
+    {
+        <label style="display:block" @key="name">
+            <input type="checkbox" checked="@Value.Roles.Contains(name)" @onchange="e => Tick(name, (bool)e.Value!)" /> @name
+        </label>
+    }
+    @if (here.Roles.Count == 0) { <p class="pc-muted">There is no role you can give here.</p> }
+    @if (here.CanPassDown)
+    {
+        <label style="display:block;margin-top:.5rem"><input type="checkbox" @bind="Value.PassDown" /> And every location inside it</label>
+    }
+}
+
+@code {
+    /// <summary>What has been chosen so far.</summary>
+    public sealed class Choice
+    {
+        public Guid LocationId { get; set; }
+        public HashSet<string> Roles { get; } = [];
+        public bool PassDown { get; set; }
+        public StaffPlacementInput ToInput() => new(LocationId, Roles.ToList(), PassDown);
+    }
+
+    [Parameter, EditorRequired] public IReadOnlyList<StaffPlaceChoice> Choices { get; set; } = [];
+    [Parameter, EditorRequired] public Choice Value { get; set; } = new();
+
+    private StaffPlaceChoice? Current => Choices.FirstOrDefault(c => c.LocationId == Value.LocationId);
+
+    protected override void OnParametersSet()
+    {
+        if (Current is null && Choices.Count > 0) Value.LocationId = Choices[0].LocationId;
+    }
+
+    // What was ticked for one location is not carried to another, where it may mean something else.
+    private void Choose(ChangeEventArgs e)
+    {
+        Value.LocationId = Guid.Parse((string)e.Value!);
+        Value.Roles.Clear();
+        Value.PassDown = false;
+    }
+
+    private void Tick(string role, bool on) { if (on) Value.Roles.Add(role); else Value.Roles.Remove(role); }
+}

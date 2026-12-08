@@ -10,13 +10,25 @@ namespace PiranhaCommerce.Core.Identity;
 /// <param name="IsAdministrator">The built-in role that holds every permission. It cannot be edited or deleted.</param>
 /// <param name="Permissions">Permission keys held directly. Empty for Administrator, which holds them all.</param>
 /// <param name="Members">How many staff are in the role.</param>
-public sealed record StaffRoleDto(string Name, bool IsAdministrator, IReadOnlyList<string> Permissions, int Members);
+/// <param name="CanGive">Whether the person asking may give this role for the whole business.</param>
+public sealed record StaffRoleDto(string Name, bool IsAdministrator, IReadOnlyList<string> Permissions, int Members, bool CanGive = true);
 
 public sealed record StaffRoleInput(string Name, IReadOnlyList<string>? Permissions);
 
-public sealed record StaffUserDto(Guid Id, string Email, string? DisplayName, bool Active, bool IsAdministrator, IReadOnlyList<string> Roles, bool TwoFactorEnabled = false);
+/// <param name="CanChangeAccount">Whether the person asking may change this one's email, name, password, two-factor and whether they are on.</param>
+/// <param name="CanChangeRoles">Whether the person asking manages staff for the whole business, and so may change these whole-business roles.</param>
+/// <param name="AtLocations">In a list: roles held at locations, one line a location, as far as the person asking may see them.</param>
+public sealed record StaffUserDto(
+    Guid Id, string Email, string? DisplayName, bool Active, bool IsAdministrator, IReadOnlyList<string> Roles, bool TwoFactorEnabled = false,
+    bool CanChangeAccount = true, bool CanChangeRoles = true, IReadOnlyList<string>? AtLocations = null);
 
-public sealed record StaffUserInput(string Email, string? DisplayName, string Password, IReadOnlyList<string>? Roles);
+/// <param name="At">Roles at a location. Someone who manages staff only at a location must give this, and no whole-business roles.</param>
+public sealed record StaffUserInput(string Email, string? DisplayName, string Password, IReadOnlyList<string>? Roles, StaffPlacementInput? At = null);
+
+public sealed record StaffPlacementInput(Guid LocationId, IReadOnlyList<string> Roles, bool PassDown = false);
+
+/// <summary>A location the caller manages staff at, with the roles they may give there.</summary>
+public sealed record StaffPlaceChoice(Guid LocationId, string Code, string Name, int Depth, IReadOnlyList<string> Roles, bool CanPassDown);
 
 /// <summary>Everything about a person that can be changed after they are added. The email address is also what they sign in with.</summary>
 public sealed record StaffUserUpdate(string Email, string? DisplayName, IReadOnlyList<string> Roles, bool Active);
@@ -52,16 +64,27 @@ public interface IStaffAdminService
 
     /// <summary>
     /// Creates the role, or when <paramref name="existingName"/> is given, changes that role (and may rename it). Refused when it would stop
-    /// the caller managing staff (see <see cref="StaffCaller"/>).
+    /// the caller managing staff (see <see cref="StaffCaller"/>), or add a permission they do not hold themselves.
     /// </summary>
-    [RequiresPermission(Permissions.StaffManage)]
+    [RequiresPermission(Permissions.StaffManageEverywhere)]
     Task<StaffRoleDto> SaveRoleAsync(StaffRoleInput input, string? existingName = null, CancellationToken ct = default);
 
     /// <summary>False when there is no such role. Refused while anyone is in it, and always for Administrator.</summary>
-    [RequiresPermission(Permissions.StaffManage)]
+    [RequiresPermission(Permissions.StaffManageEverywhere)]
     Task<bool> DeleteRoleAsync(string name, CancellationToken ct = default);
 
+    /// <summary>The people the caller may see (see <see cref="StaffRules"/>).</summary>
     Task<IReadOnlyList<StaffUserDto>> ListStaffAsync(CancellationToken ct = default);
+
+    /// <summary>Where the caller may give roles. Empty when the shop has no locations package.</summary>
+    Task<IReadOnlyList<StaffPlaceChoice>> ListPlaceChoicesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Gives someone who already works for the business a role at a location, found by their email address, so that a manager can bring in a
+    /// person they cannot otherwise see. Only for someone who is switched on and already has a role somewhere. Returns their id.
+    /// </summary>
+    [RequiresPermission(Permissions.StaffManage)]
+    Task<Guid> AddToLocationAsync(string email, StaffPlacementInput at, CancellationToken ct = default);
 
     /// <summary>One person. Null when there is no such person (an API key's account is not one).</summary>
     Task<StaffUserDto?> GetStaffAsync(Guid userId, CancellationToken ct = default);
@@ -111,6 +134,7 @@ internal sealed class StaffAdminService(
     PermissionCatalog catalog,
     StaffPermissionService permissions,
     StaffCaller caller,
+    StaffRules rules,
     IServiceProvider services) : IStaffAdminService
 {
     private const string Administrator = PiranhaCommerceRoles.Administrator;
@@ -120,7 +144,8 @@ internal sealed class StaffAdminService(
     public async Task<IReadOnlyList<StaffRoleDto>> ListRolesAsync(CancellationToken ct = default)
     {
         var result = new List<StaffRoleDto>();
-        foreach (var role in roles.Roles.OrderBy(r => r.Name).ToList()) result.Add(await ToDtoAsync(role));
+        foreach (var role in roles.Roles.OrderBy(r => r.Name).ToList())
+            result.Add(await ToDtoAsync(role) with { CanGive = await rules.MayGiveEverywhereAsync(role.Name!, ct) });
         // Administrator first, then by name (sorted here: databases differ on how text sorts).
         return result.OrderByDescending(r => r.IsAdministrator).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -139,6 +164,13 @@ internal sealed class StaffAdminService(
         var keys = (input.Permissions ?? []).Distinct(StringComparer.Ordinal).ToList();
         var unknown = keys.Where(k => !catalog.Exists(k)).ToList();
         if (unknown.Count > 0) throw new PiranhaCommerceValidationException(nameof(input.Permissions), "Unknown permission: " + string.Join(", ", unknown) + ".");
+
+        if (await rules.CallerAsync(ct) is { IsAdministrator: false } me)
+        {
+            var had = existingName is not null && await rules.PermissionsOfAsync(existingName) is { } old ? old : new HashSet<string>();
+            if (!me.ManagesStaffEverywhere || catalog.Expand(keys).Any(k => !had.Contains(k) && !me.Whole.Contains(k)))
+                throw new PiranhaCommerceForbiddenException("You cannot add a permission to a role that you do not have yourself.");
+        }
 
         PiranhaCommerceRole role;
         List<string> before;
@@ -195,10 +227,77 @@ internal sealed class StaffAdminService(
 
     public async Task<IReadOnlyList<StaffUserDto>> ListStaffAsync(CancellationToken ct = default)
     {
+        var visible = await rules.VisibleAsync(ct);
         var result = new List<StaffUserDto>();
-        foreach (var user in users.Users.ToList().Where(u => !IsServiceAccount(u))) result.Add(await ToDtoAsync(user)); // API keys have their own page
+        foreach (var user in users.Users.ToList().Where(u => !IsServiceAccount(u) && visible?.Contains(u.Id) != false)) // API keys have their own page
+            result.Add(await ToDtoAsync(user));
+
+        if (services.GetService<IStaffLocationGrants>() is { } locations)
+        {
+            var me = await rules.CallerAsync(ct);
+            var order = (await locations.ListPlacesAsync(ct)).Select((p, i) => (p.Id, p.Name, Index: i)).ToDictionary(x => x.Id);
+            var placed = (await locations.ListPlacementsAsync(null, ct))
+                .Where(p => me is null || me.ManagesStaffEverywhere || me.ManagesStaffAt(p.LocationId)).ToLookup(p => p.UserId);
+            result = result.Select(u => u with
+            {
+                AtLocations = placed[u.Id].GroupBy(p => (p.LocationId, p.PassDown)).OrderBy(g => order[g.Key.LocationId].Index)
+                    .Select(g => $"{order[g.Key.LocationId].Name}{(g.Key.PassDown ? " and inside it" : "")}: {string.Join(", ", g.Select(p => p.Role).Order(StringComparer.OrdinalIgnoreCase))}")
+                    .ToList(),
+            }).ToList();
+        }
         return result.OrderBy(u => u.Email, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    public async Task<IReadOnlyList<StaffPlaceChoice>> ListPlaceChoicesAsync(CancellationToken ct = default)
+    {
+        if (services.GetService<IStaffLocationGrants>() is not { } locations) return [];
+        var me = await rules.CallerAsync(ct);
+        var perLocation = new List<(string Name, IReadOnlySet<string> Keys)>();
+        foreach (var name in roles.Roles.Select(r => r.Name!).ToList().Order(StringComparer.OrdinalIgnoreCase))
+            if (await rules.PermissionsOfAsync(name) is { } keys && keys.Any(k => catalog.Find(k)?.PerLocation == true))
+                perLocation.Add((name, keys)); // a role with nothing that applies at a location would do nothing there
+        return (await locations.ListPlacesAsync(ct))
+            .Where(p => p.Active && (me is null || me.ManagesStaffAt(p.Id)))
+            .Select(p => new StaffPlaceChoice(p.Id, p.Code, p.Name, p.Depth,
+                perLocation.Where(r => me is null || me.MayGiveAt(r.Keys, p.Id, false)).Select(r => r.Name).ToList(),
+                me is null || me.ManagesStaffAt(p.Id, andBelow: true)))
+            .ToList();
+    }
+
+    public async Task<Guid> AddToLocationAsync(string email, StaffPlacementInput at, CancellationToken ct = default)
+    {
+        var (locations, chosen) = await ValidPlacementAsync(at, ct);
+        var user = await users.FindByEmailAsync((email ?? "").Trim());
+        var business = user is null ? [] : await users.GetRolesAsync(user);
+        // One answer for every "no", so this cannot be used to find out much about accounts the caller does not manage. Someone with no role
+        // at all, or switched off, is refused: once at the caller's location they would count as wholly theirs, and could be taken over.
+        // An administrator gets the same answer (they can already do everything), so that typing addresses does not find them.
+        if (user is null || IsServiceAccount(user) || !user.Active || business.Contains(Administrator)
+            || (business.Count == 0 && (await rules.PlacementsAsync(user.Id, ct)).Count == 0))
+            throw new PiranhaCommerceValidationException("email", "No working member of staff uses that address. Ask someone who manages staff for the whole business.");
+        if (user.Id == caller.UserId) throw new PiranhaCommerceConflictException("You cannot change your own roles at a location.");
+        var added = await locations.AddAsync(user.Id, at.LocationId, chosen, at.PassDown, ct);
+        if (added.Count == 0) throw new PiranhaCommerceValidationException("email", "They already have that role there.");
+        permissions.Invalidate();
+        await RecordAsync("StaffUser", user.Email!, "added to a location", [new AuditChange("Locations", null, await DescribeAsync(locations, at, added, ct))], ct);
+        return user.Id;
+    }
+
+    // Checked before anything is saved: the location exists, the roles exist, and the caller may give them there.
+    private async Task<(IStaffLocationGrants Locations, List<string> Roles)> ValidPlacementAsync(StaffPlacementInput at, CancellationToken ct)
+    {
+        var locations = services.GetService<IStaffLocationGrants>() ?? throw new PiranhaCommerceValidationException("at", "This shop has no locations.");
+        var chosen = await ValidRolesAsync(at.Roles ?? [], "at");
+        if (chosen.Count == 0) throw new PiranhaCommerceValidationException("at", "Choose at least one role for the location.");
+        if (chosen.Contains(Administrator)) throw new PiranhaCommerceValidationException("at", "Administrator is for the whole business, so it cannot be given at a location.");
+        if ((await locations.ListPlacesAsync(ct)).All(p => p.Id != at.LocationId))
+            throw new PiranhaCommerceValidationException("at", "That location does not exist.");
+        foreach (var role in chosen) await rules.EnsureMayGiveAtAsync(role, at.LocationId, at.PassDown, ct);
+        return (locations, chosen);
+    }
+
+    private static async Task<string> DescribeAsync(IStaffLocationGrants locations, StaffPlacementInput at, IReadOnlyList<string> added, CancellationToken ct) =>
+        $"{(await locations.ListPlacesAsync(ct)).First(p => p.Id == at.LocationId).Code}{(at.PassDown ? " and below" : "")}: {Join(added)}";
 
     public async Task<StaffUserDto> CreateStaffAsync(StaffUserInput input, CancellationToken ct = default)
     {
@@ -206,24 +305,45 @@ internal sealed class StaffAdminService(
         var name = ValidName(input.DisplayName);
         var chosen = await ValidRolesAsync(input.Roles ?? [], nameof(input.Roles));
         caller.EnsureMayManage(chosen.Contains(Administrator));
+        if (!await rules.ManagesEverywhereAsync(ct) && (chosen.Count > 0 || input.At is null))
+            throw new PiranhaCommerceForbiddenException("You manage staff at a location, so give the new person a role there and none for the whole business.");
+        await rules.EnsureMayGiveEverywhereAsync(chosen, ct);
+        var placement = input.At is null ? default : await ValidPlacementAsync(input.At, ct);
+        if (input.At is not null && chosen.Contains(Administrator))
+            throw new PiranhaCommerceValidationException("at", "An administrator can do everything everywhere, so needs no role at a location.");
 
         var user = new PiranhaCommerceUser { UserName = email, Email = email, EmailConfirmed = true, DisplayName = name };
         var created = await users.CreateAsync(user, input.Password ?? "");
         if (!created.Succeeded)
             throw new PiranhaCommerceValidationException(nameof(input.Password), string.Join(" ", created.Errors.Select(e => e.Description)));
-        if (chosen.Count > 0) Check(await users.AddToRolesAsync(user, chosen));
+        var changes = new List<AuditChange> { new("Roles", null, Join(chosen)) };
+        try
+        {
+            if (chosen.Count > 0) Check(await users.AddToRolesAsync(user, chosen));
+            if (input.At is { } at)
+            {
+                var added = await placement.Locations.AddAsync(user.Id, at.LocationId, placement.Roles, at.PassDown, ct);
+                changes.Add(new AuditChange("Locations", null, await DescribeAsync(placement.Locations, at, added, ct)));
+            }
+        }
+        catch
+        {
+            await users.DeleteAsync(user); // or a location's manager would be left with an account they cannot see
+            throw;
+        }
 
         permissions.Invalidate();
-        await RecordAsync("StaffUser", email, "created", [new AuditChange("Roles", null, Join(chosen))], ct);
+        await RecordAsync("StaffUser", email, "created", changes, ct);
         return await ToDtoAsync(user);
     }
 
     public async Task<StaffUserDto?> SetRolesAsync(Guid userId, IReadOnlyList<string> roleNames, CancellationToken ct = default)
     {
-        if (await users.FindByIdAsync(userId.ToString()) is not { } user) return null;
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user || !await rules.SeesAsync(userId, ct)) return null;
         var chosen = await ValidRolesAsync(roleNames, nameof(roleNames));
         var current = (await users.GetRolesAsync(user)).ToList();
         caller.EnsureMayManage(current.Contains(Administrator) || chosen.Contains(Administrator));
+        await rules.EnsureMayGiveEverywhereAsync(current.Except(chosen).Concat(chosen.Except(current)), ct);
 
         if (current.Contains(Administrator) && !chosen.Contains(Administrator) && user.Active)
             await EnsureAnotherAdministratorAsync(user);
@@ -236,11 +356,11 @@ internal sealed class StaffAdminService(
     }
 
     public async Task<StaffUserDto?> GetStaffAsync(Guid userId, CancellationToken ct = default) =>
-        await users.FindByIdAsync(userId.ToString()) is { } user && !IsServiceAccount(user) ? await ToDtoAsync(user) : null;
+        await users.FindByIdAsync(userId.ToString()) is { } user && !IsServiceAccount(user) && await rules.SeesAsync(userId, ct) ? await ToDtoAsync(user) : null;
 
     public async Task<StaffUserDto?> UpdateStaffAsync(Guid userId, StaffUserUpdate input, CancellationToken ct = default)
     {
-        if (await users.FindByIdAsync(userId.ToString()) is not { } user || IsServiceAccount(user)) return null;
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user || IsServiceAccount(user) || !await rules.SeesAsync(userId, ct)) return null;
 
         // Check everything before saving anything, so a refusal never leaves half a change behind.
         var email = await ValidEmailAsync(input.Email, user.Id);
@@ -248,6 +368,8 @@ internal sealed class StaffAdminService(
         var chosen = await ValidRolesAsync(input.Roles ?? [], nameof(input.Roles));
         var current = (await users.GetRolesAsync(user)).ToList();
         caller.EnsureMayManage(current.Contains(Administrator) || chosen.Contains(Administrator));
+        if (user.Email != email || user.DisplayName != name || user.Active != input.Active) await rules.EnsureMayChangeAccountAsync(user, ct);
+        await rules.EnsureMayGiveEverywhereAsync(current.Except(chosen).Concat(chosen.Except(current)), ct);
         if (user.Active && !input.Active) EnsureNotSwitchingSelfOff(user);
         if (user.Active && current.Contains(Administrator) && (!input.Active || !chosen.Contains(Administrator)))
             await EnsureAnotherAdministratorAsync(user);
@@ -279,9 +401,9 @@ internal sealed class StaffAdminService(
 
     public async Task<StaffUserDto?> SetActiveAsync(Guid userId, bool active, CancellationToken ct = default)
     {
-        if (await users.FindByIdAsync(userId.ToString()) is not { } user) return null;
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user || !await rules.SeesAsync(userId, ct)) return null;
         if (user.Active == active) return await ToDtoAsync(user);
-        caller.EnsureMayManage(await users.IsInRoleAsync(user, Administrator));
+        await rules.EnsureMayChangeAccountAsync(user, ct);
         if (!active) EnsureNotSwitchingSelfOff(user);
         if (!active && await users.IsInRoleAsync(user, Administrator)) await EnsureAnotherAdministratorAsync(user);
 
@@ -295,9 +417,9 @@ internal sealed class StaffAdminService(
     public async Task<StaffUserDto?> SetPasswordAsync(Guid userId, string password, CancellationToken ct = default)
     {
         // Never an API key's account: a password would turn it into a sign-in that is not asked for two-factor.
-        if (await users.FindByIdAsync(userId.ToString()) is not { } user || IsServiceAccount(user)) return null;
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user || IsServiceAccount(user) || !await rules.SeesAsync(userId, ct)) return null;
         if (user.Id == caller.UserId) throw new PiranhaCommerceConflictException("Change your own password under My account.");
-        caller.EnsureMayManage(await users.IsInRoleAsync(user, Administrator));
+        await rules.EnsureMayChangeAccountAsync(user, ct);
 
         // Check before changing anything, so a password that is too weak leaves the old one working.
         var problems = new List<string>();
@@ -315,9 +437,9 @@ internal sealed class StaffAdminService(
 
     public async Task<StaffUserDto?> ResetTwoFactorAsync(Guid userId, CancellationToken ct = default)
     {
-        if (await users.FindByIdAsync(userId.ToString()) is not { } user) return null;
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user || !await rules.SeesAsync(userId, ct)) return null;
         if (!user.TwoFactorEnabled) return await ToDtoAsync(user);
-        caller.EnsureMayManage(await users.IsInRoleAsync(user, Administrator));
+        await rules.EnsureMayChangeAccountAsync(user, ct);
         Check(await users.SetTwoFactorEnabledAsync(user, false));
         permissions.Invalidate(); // with two-factor compulsory they must set it up again at once
         await users.ResetAuthenticatorKeyAsync(user);
@@ -417,7 +539,8 @@ internal sealed class StaffAdminService(
     private async Task<StaffUserDto> ToDtoAsync(PiranhaCommerceUser user)
     {
         var names = (await users.GetRolesAsync(user)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        return new StaffUserDto(user.Id, user.Email ?? "", user.DisplayName, user.Active, names.Contains(Administrator), names, user.TwoFactorEnabled);
+        return new StaffUserDto(user.Id, user.Email ?? "", user.DisplayName, user.Active, names.Contains(Administrator), names, user.TwoFactorEnabled,
+            await rules.MayChangeAccountAsync(user), await rules.ManagesEverywhereAsync());
     }
 
     private async Task RecordAsync(string entityType, string id, string what, IReadOnlyList<AuditChange> changes, CancellationToken ct)

@@ -105,7 +105,7 @@ public class StaffRoleManagementTests(PiranhaCommerceFactory factory) : IClassFi
     [Fact]
     public async Task Nobody_can_give_up_their_own_right_to_manage_staff()
     {
-        var me = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
+        var me = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage, Permissions.OrdersView); // nobody hands out what they do not hold
         var colleague = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
         var other = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
 

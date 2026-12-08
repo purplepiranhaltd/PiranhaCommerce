@@ -2,16 +2,24 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.StaffManage)]
 @using PiranhaCommerce.Admin.Services
 @using PiranhaCommerce.Core.Identity
+@using PiranhaCommerce.Core.Validation
 @inject AdminScopeRunner Scope
 @inject NavigationManager Navigation
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth
 
 <PageTitle>People - PiranhaCommerce</PageTitle>
 <h1>People</h1>
-<p class="pc-muted">
-    The staff who can sign in to the admin. What each person may do comes from their <a href="/admin/staff/roles">roles</a>. Someone with no role can
-    sign in but sees nothing.
-</p>
+@if (_everywhere)
+{
+    <p class="pc-muted">
+        The staff who can sign in to the admin. What each person may do comes from their <a href="/admin/staff/roles">roles</a>. Someone with no role can
+        sign in but sees nothing.
+    </p>
+}
+else
+{
+    <p class="pc-muted">The people who work at the locations you manage.</p>
+}
 
 <p><button @onclick="@(() => Navigation.NavigateTo("/admin/staff/new"))">New person</button></p>
 
@@ -27,7 +35,10 @@ else
             <tr>
                 <td>@u.Email @(u.Id == _me ? "(you)" : "")@(u.TwoFactorEnabled ? " (two-factor on)" : "")<br /><span class="pc-muted">@u.DisplayName</span></td>
                 <td>@(u.Active ? "Yes" : "No")</td>
-                <td>@(u.Roles.Count == 0 ? "None" : string.Join(", ", u.Roles))</td>
+                <td>
+                    @(u.Roles.Count > 0 ? string.Join(", ", u.Roles) : u.AtLocations is { Count: > 0 } ? "" : "None")
+                    @foreach (var line in u.AtLocations ?? []) { <div class="pc-muted">@line</div> }
+                </td>
                 <td class="actions"><RowButton Icon="edit" Label="Edit" Href="@($"/admin/staff/{u.Id}")" /></td>
             </tr>
         }
@@ -35,15 +46,50 @@ else
     </table>
 }
 
+@if (!_everywhere && _choices.Count > 0)
+{
+    <div class="pc-card" style="margin-top:1rem">
+        <h2 style="margin-top:0">Add someone who works elsewhere</h2>
+        <p>For a person already on the staff who is not in the list above, such as someone covering from another store. Their other roles stay as they are.</p>
+        @if (_addError is not null) { <p class="pc-error" role="alert">@_addError</p> }
+        <label>Their email address <input type="email" @bind="_email" autocomplete="off" /></label>
+        <PlacementPicker Choices="_choices" Value="_place" />
+        <p><button @onclick="AddAsync" disabled="@_busy">Add to this location</button></p>
+    </div>
+}
+
 @code {
     private IReadOnlyList<StaffUserDto>? _staff;
     private Guid? _me;
-    private string? _error;
+    private string? _error, _addError, _email;
+    private bool _everywhere = true, _busy;
+    private IReadOnlyList<StaffPlaceChoice> _choices = [];
+    private readonly PlacementPicker.Choice _place = new();
 
     protected override async Task OnInitializedAsync()
     {
         _me = StaffPermissionService.UserId((await Auth.GetAuthenticationStateAsync()).User);
-        try { _staff = await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffUserDto>>(s => s.ListStaffAsync()); }
+        try
+        {
+            _everywhere = await Scope.CanAsync(Permissions.StaffManageEverywhere);
+            _choices = await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffPlaceChoice>>(s => s.ListPlaceChoicesAsync());
+            _staff = await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffUserDto>>(s => s.ListStaffAsync());
+        }
         catch (Exception) { _error = "Something went wrong. Try again."; }
+    }
+
+    private async Task AddAsync()
+    {
+        _addError = null;
+        _busy = true;
+        try
+        {
+            var id = await Scope.RunAsync<IStaffAdminService, Guid>(s => s.AddToLocationAsync(_email ?? "", _place.ToInput()));
+            Navigation.NavigateTo($"/admin/staff/{id}");
+        }
+        catch (PiranhaCommerceValidationException ex) { _addError = string.Join(" ", ex.Errors.SelectMany(e => e.Value)); }
+        catch (Exception ex) when (ex is PiranhaCommerceForbiddenException or PiranhaCommerceConflictException) { _addError = ex.Message; }
+        catch (Exception) { _addError = "Something went wrong. Try again."; }
+        finally { _busy = false; }
     }
 }

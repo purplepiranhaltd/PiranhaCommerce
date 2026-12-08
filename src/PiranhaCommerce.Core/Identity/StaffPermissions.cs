@@ -80,8 +80,38 @@ public sealed class StaffAccess
     /// <summary>Whether a per-location permission is held at every location, including any added later.</summary>
     public bool HasEverywhere(string key) => IsAdministrator || Everywhere.Contains(key);
 
+    /// <summary>Everything held for the whole business: what may be given to someone as a whole-business role.</summary>
+    public IReadOnlySet<string> Whole { get; init; } = new HashSet<string>();
+
+    /// <summary>
+    /// Every permission in the roles that apply at a location, including those that do nothing there yet. Used only to decide which roles
+    /// the person may give at that location.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, IReadOnlySet<string>> ListedAt { get; init; } = new Dictionary<Guid, IReadOnlySet<string>>();
+
+    /// <summary>As <see cref="ListedAt"/>, for the roles that also reach everything inside the location.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlySet<string>> ListedBelow { get; init; } = new Dictionary<Guid, IReadOnlySet<string>>();
+
+    public bool ManagesStaffEverywhere => HasEverywhere(Identity.Permissions.StaffManage);
+
+    /// <summary>Whether they manage staff at the location (and, with <paramref name="andBelow"/>, at everything inside it).</summary>
+    public bool ManagesStaffAt(Guid locationId, bool andBelow = false) =>
+        ManagesStaffEverywhere || Holds(andBelow ? ListedBelow : ListedAt, locationId, Identity.Permissions.StaffManage);
+
+    /// <summary>Whether they may give (or take away) a role holding these permissions for the whole business.</summary>
+    public bool MayGiveEverywhere(IReadOnlySet<string> role) => IsAdministrator || (ManagesStaffEverywhere && role.All(Whole.Contains));
+
+    /// <summary>Whether they may give (or take away) a role holding these permissions at a location. Nobody gives what they do not have there.</summary>
+    public bool MayGiveAt(IReadOnlySet<string> role, Guid locationId, bool andBelow) =>
+        IsAdministrator || (ManagesStaffAt(locationId, andBelow)
+            && role.All(k => Whole.Contains(k) || Holds(andBelow ? ListedBelow : ListedAt, locationId, k)));
+
+    private static bool Holds(IReadOnlyDictionary<Guid, IReadOnlySet<string>> at, Guid locationId, string key) =>
+        at.TryGetValue(locationId, out var here) && here.Contains(key);
+
     public bool Has(string key) => key switch
     {
+        Identity.Permissions.StaffManageEverywhere => ManagesStaffEverywhere,
         Identity.Permissions.Administrator => IsAdministrator,
         Identity.Permissions.Access => IsAdministrator || Permissions.Count > 0,
         Identity.Permissions.SignedIn => SignedIn,
@@ -170,20 +200,36 @@ public sealed class StaffPermissionService(IServiceScopeFactory scopes, Permissi
         bool PerLocation(string key) => catalog.Find(key)?.PerLocation == true;
 
         var business = await OfAsync(names);
-        var everywhere = (await OfAsync(grants.EverywhereRoles)).Where(PerLocation).ToHashSet(StringComparer.Ordinal);
+        var listedEverywhere = await OfAsync(grants.EverywhereRoles);
+        var everywhere = listedEverywhere.Where(PerLocation).ToHashSet(StringComparer.Ordinal);
+        // Managing staff from a whole-business role is never narrowed: the "everywhere" choice is about stock work.
+        if (business.Contains(Identity.Permissions.StaffManage)) everywhere.Add(Identity.Permissions.StaffManage);
         if (grants.BusinessRolesEverywhere) everywhere.UnionWith(business.Where(PerLocation));
         else business.RemoveWhere(PerLocation);
+        var whole = catalog.Expand(everywhere);
+        whole.UnionWith(business.Where(k => !PerLocation(k)));
 
         var at = new Dictionary<Guid, IReadOnlySet<string>>();
+        var listedAt = new Dictionary<Guid, IReadOnlySet<string>>();
         foreach (var (location, roleNames) in grants.RolesAt)
         {
-            var here = (await OfAsync(roleNames)).Where(PerLocation).ToHashSet(StringComparer.Ordinal);
+            var listed = await OfAsync(roleNames);
+            listed.UnionWith(listedEverywhere);
+            listedAt[location] = listed;
+            var here = listed.Where(PerLocation).ToHashSet(StringComparer.Ordinal);
             if (here.Count > 0) at[location] = here;
+        }
+        var listedBelow = new Dictionary<Guid, IReadOnlySet<string>>();
+        foreach (var (location, roleNames) in grants.RolesBelow)
+        {
+            var listed = await OfAsync(roleNames);
+            listed.UnionWith(listedEverywhere);
+            listedBelow[location] = listed;
         }
 
         // A role given at a location grants its per-location permissions there, plus what those imply (so someone who counts stock can open the
         // product). Anything else in the role counts only when the role is held for the whole business.
         business.UnionWith(catalog.Expand(everywhere.Concat(at.Values.SelectMany(v => v))));
-        return new StaffAccess(false, business) { SignedIn = true, Everywhere = everywhere, AtLocations = at };
+        return new StaffAccess(false, business) { SignedIn = true, Everywhere = everywhere, AtLocations = at, Whole = whole, ListedAt = listedAt, ListedBelow = listedBelow };
     }
 }

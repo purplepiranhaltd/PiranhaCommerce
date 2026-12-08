@@ -82,6 +82,7 @@ button + .pc-table, .pc-button + .pc-table { margin-top: 1rem; }
 button.pc-icon-button, a.pc-icon-button { width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 50%; display: inline-grid; place-items: center; vertical-align: middle; background: var(--brand); color: var(--brand-text); }
 .pc-icon-button .pc-icon { width: 1.05rem; height: 1.05rem; opacity: 1; }
 button:disabled { opacity: .5; cursor: default; }
+input:disabled, textarea:disabled, select:disabled { opacity: .6; cursor: default; }
 /* A tooltip that shows on hover and on keyboard focus, lined up with the right edge so it never runs off the page. */
 [data-tip] { position: relative; }
 [data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 50; padding: .2rem .5rem; border: 1px solid #5a5a57; border-radius: 4px; background: #1d1d1b; color: #fff; font-size: .75rem; line-height: 1.4; white-space: nowrap; pointer-events: none; }

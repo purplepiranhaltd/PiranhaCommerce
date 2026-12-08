@@ -34,40 +34,57 @@ else
         @if (_error is not null) { <p class="pc-error" role="alert">@_error</p> }
         @if (_message is not null) { <p role="status">@_message</p> }
 
-        <label>Email <input type="email" @bind="_email" autocomplete="off" /></label>
+        @if (!CanAccount) { <p class="pc-muted">You cannot change this person's account: they also work somewhere you do not manage, or hold a role you could not give.</p> }
+        <label>Email <input type="email" @bind="_email" autocomplete="off" disabled="@(!CanAccount)" /></label>
         @if (IsMe) { <p class="pc-muted">This is what you sign in with. If you change it, you will be asked to sign in again before long, with the new address.</p> }
-        <label>Name <input @bind="_name" maxlength="100" /></label>
+        <label>Name <input @bind="_name" maxlength="100" disabled="@(!CanAccount)" /></label>
         @if (IsNew)
         {
             <label>Password <input type="password" @bind="_password" autocomplete="new-password" /></label>
         }
 
-        <fieldset>
-            <legend>Roles</legend>
-            @foreach (var r in _roles)
-            {
-                <label style="display:block">
-                    <input type="checkbox" checked="@_chosen.Contains(r.Name)" disabled="@(r.IsAdministrator && !_iAmAdministrator)" @onchange="e => Tick(r.Name, (bool)e.Value!)" /> @r.Name
-                </label>
-            }
-            @if (!_iAmAdministrator) { <p class="pc-muted">Only an administrator can give the Administrator role.</p> }
-        </fieldset>
+        @if (CanRoles)
+        {
+            <fieldset>
+                <legend>Roles for the whole business</legend>
+                @foreach (var r in _roles)
+                {
+                    <label style="display:block">
+                        <input type="checkbox" checked="@_chosen.Contains(r.Name)" disabled="@(!r.CanGive)" @onchange="e => Tick(r.Name, (bool)e.Value!)" /> @r.Name
+                    </label>
+                }
+                @if (_roles.Any(r => !r.CanGive)) { <p class="pc-muted">You cannot give a role that allows something you may not do yourself.</p> }
+            </fieldset>
+        }
+        else if (IsNew)
+        {
+            <fieldset>
+                <legend>Where they work</legend>
+                <PlacementPicker Choices="_choices" Value="_place" />
+            </fieldset>
+        }
+        else if (_chosen.Count > 0)
+        {
+            <p>Roles for the whole business: @string.Join(", ", _chosen.Order())</p>
+        }
 
         @if (!IsNew)
         {
-            <label><input id="staff-active" type="checkbox" @bind="_active" disabled="@IsMe" /> Active (can sign in)</label>
+            <label><input id="staff-active" type="checkbox" @bind="_active" disabled="@(IsMe || !CanAccount)" /> Active (can sign in)</label>
             if (IsMe) { <p class="pc-muted">You cannot switch yourself off.</p> }
         }
 
-        <p><button @onclick="SaveAsync" disabled="@_busy">@(IsNew ? "Add person" : "Save")</button></p>
+        @if (CanAccount || CanRoles)
+        {
+            <p><button @onclick="SaveAsync" disabled="@_busy">@(IsNew ? "Add person" : "Save")</button></p>
+        }
     </div>
-
     @if (Id is { } userId)
     {
         <AdminSlot Name="@PiranhaCommerce.Core.Admin.AdminSlots.StaffPersonPanels" Parameters="@(new Dictionary<string, object?> { ["UserId"] = userId })" />
     }
 
-    @if (!IsNew)
+    @if (!IsNew && CanAccount)
     {
         <div class="pc-card">
             <h2 style="margin-top:0">Password</h2>
@@ -86,7 +103,7 @@ else
         </div>
     }
 
-    @if (_person is { TwoFactorEnabled: true })
+    @if (_person is { TwoFactorEnabled: true } && CanAccount)
     {
         <div class="pc-card">
             <h2 style="margin-top:0">Two-factor sign-in</h2>
@@ -109,7 +126,11 @@ else
     private bool IsNew => Id is null;
     private bool IsMe => Id is not null && Id == _me;
     private bool Locked => _person is { IsAdministrator: true } && !_iAmAdministrator;
-    private bool _iAmAdministrator;
+    private bool _iAmAdministrator, _everywhere = true;
+    private bool CanAccount => IsNew || _person?.CanChangeAccount == true;
+    private bool CanRoles => IsNew ? _everywhere : _person?.CanChangeRoles == true;
+    private IReadOnlyList<StaffPlaceChoice> _choices = [];
+    private readonly PlacementPicker.Choice _place = new();
 
     private IReadOnlyList<StaffRoleDto>? _roles;
     private StaffUserDto? _person;
@@ -124,6 +145,8 @@ else
         try
         {
             _iAmAdministrator = await Scope.CanAsync(Permissions.Administrator);
+            _everywhere = await Scope.CanAsync(Permissions.StaffManageEverywhere);
+            if (!_everywhere) _choices = await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffPlaceChoice>>(s => s.ListPlaceChoicesAsync());
             if (Id is { } id)
             {
                 var person = await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.GetStaffAsync(id));
@@ -161,7 +184,7 @@ else
     {
         if (Id is not { } id)
         {
-            await Scope.RunAsync<IStaffAdminService, StaffUserDto>(s => s.CreateStaffAsync(new StaffUserInput(_email ?? "", _name, _password ?? "", _chosen.ToList())));
+            await Scope.RunAsync<IStaffAdminService, StaffUserDto>(s => s.CreateStaffAsync(new StaffUserInput(_email ?? "", _name, _password ?? "", _chosen.ToList(), _everywhere ? null : _place.ToInput())));
             Navigation.NavigateTo("/admin/staff");
             return;
         }

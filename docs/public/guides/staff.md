@@ -13,6 +13,7 @@ This guide covers who on your team can do what. Every member of staff has one or
 - **No role means nothing.** Someone with no role can sign in but sees no menu and every page says they are not allowed. This is deliberate: new staff start with nothing.
 - **A role with people in it cannot be deleted**, whether they hold it for the whole business or at a location. Move them first.
 - **There is always an administrator.** The last active administrator cannot be switched off, removed or demoted. Nobody can switch their own account off, or change their own roles in a way that stops them managing staff: another person who manages staff has to do it.
+- **Nobody hands out more than they have.** Someone who manages staff can give or take away only roles whose permissions they hold themselves, can add to a role only permissions they hold, and can change an account (email, name, password, two-factor, on or off) only if they could give every role that person has, because whoever can reset a password can become that person. So whoever manages staff usually needs a role that also holds what their people do.
 - **Only an administrator touches administrators.** Managing staff does not let someone give or take away the Administrator role, change an administrator's details, password or two-factor, or make, change or revoke an API key that holds the role.
 
 Changes take effect within seconds, without the person signing in again, because permissions are looked up from the database on each request and never stored in the sign-in token. Switching someone off cuts them off at once.
@@ -23,13 +24,23 @@ The roles chosen for a person are for the **whole business**. Where you have mor
 
 - **The stock permissions in their roles apply at every location** is ticked to begin with. Untick it for someone who should only work with stock at the places you list. Everything else in their roles still applies.
 - **Add a location** gives a role at one place, optionally **and every location inside it**: a regional manager gets their region and passes it down to its stores; a shop assistant gets just their shop. Someone can have several.
-- A role given at a location counts there **only for its per-location permissions**, `stock.adjust` and `stock.transfer`, and for what those include (seeing the catalogue). Any other permission in the same role does nothing unless the person also holds the role for the whole business.
+- A role given at a location counts there **only for its per-location permissions**, `stock.adjust`, `stock.transfer` and `staff.manage`, and for what those include (seeing the catalogue). Any other permission in the same role does nothing unless the person also holds the role for the whole business.
 - The menu and pages show what a person can do somewhere. Whether they can do it at a particular place is checked when they try, in the admin, the API and imports alike.
 - An import's stock column writes to the top location, so it needs `stock.adjust` there.
 - **Administrators** can always do everything everywhere, and cannot be limited.
-- Managing staff is not yet limited by location: whoever holds `staff.manage` for the whole business manages everyone (apart from administrators, as above). A role given at a location does not grant it.
 
-On the API, `GET` and `PUT /staff/{userId}/assignments` read and replace this: `{ "businessRolesEverywhere": false, "assignments": [{ "locationId": "...", "roles": ["Stock clerk"], "passDown": true }] }`. The older `PUT /staff/{userId}/locations` with `{ "locationIds": [...] }` still works: it limits the person to those places, where their whole-business roles apply, and replaces anything set the new way. Limits set that way before upgrading carry on unchanged, with one exception: an **administrator** who was limited to locations no longer is. To keep them limited, give them another role instead of Administrator.
+### Managing staff at a location
+
+`staff.manage` from a whole-business role covers everyone (it is not narrowed by unticking the stock box). Given in a role **at a location**, it covers only that place, or that place and everything inside it when the role passes down. Such a manager:
+
+- **sees only the people with a role there.** Head office, other stores and anyone with no role are not listed, and cannot be opened by address either;
+- **adds new people** with a role at their location, and no whole-business roles;
+- **brings in someone who works elsewhere** with **Add someone who works elsewhere** on **Staff > People**, by typing their email address. This suits cover: add them, and remove the role when they go back. The person must be switched on and already have a role somewhere, and nothing else about them changes;
+- **changes only the roles at their own locations.** Roles a person has at other locations are not shown or touched (their whole-business roles are listed);
+- **changes the account only of people who work nowhere else.** For someone shared with another store or head office, that is left to whoever manages them all;
+- cannot change their own roles at a location, and has no **Roles** page or **API keys**.
+
+On the API the same rules apply to the caller. `GET` and `PUT /staff/{userId}/assignments` read and replace this: `{ "businessRolesEverywhere": false, "assignments": [{ "locationId": "...", "roles": ["Stock clerk"], "passDown": true }] }`. The older `PUT /staff/{userId}/locations` with `{ "locationIds": [...] }` still works: it limits the person to those places, where their whole-business roles apply, and replaces anything set the new way. Limits set that way before upgrading carry on unchanged, with one exception: an **administrator** who was limited to locations no longer is. To keep them limited, give them another role instead of Administrator.
 
 ## The permissions
 
@@ -52,7 +63,7 @@ On the API, `GET` and `PUT /staff/{userId}/assignments` read and replace this: `
 | `reports.view` | Reports. |
 | `audit.view` | The audit log. It is separate because it shows who did what. |
 | `webhooks.manage` | Webhook endpoints and deliveries. |
-| `staff.manage` | The staff page, roles, and where each person's roles apply. |
+| `staff.manage` | Add and change staff and give them roles. Held for the whole business it also covers roles and API keys. Per location. |
 
 Some permissions include another, so you do not need to tick both: editing the catalogue, adjusting or transferring stock, and managing prices all include seeing the catalogue; creating, fulfilling or refunding orders and managing vouchers include seeing orders; managing customers and moderating reviews include seeing customers.
 
@@ -84,7 +95,7 @@ Two-factor sign-in is **compulsory for all staff, whatever their role**. The fir
 
 ## API keys
 
-A key lets another system (a warehouse system, an accounts package) call the API without a person's password. Open **System > API keys**, say what the key is for, tick the roles it acts with and choose **Make key**. The key is shown once; copy it then, because only a fingerprint is kept and it cannot be read again.
+A key lets another system (a warehouse system, an accounts package) call the API without a person's password. Managing staff for the whole business is needed. Open **System > API keys**, say what the key is for, tick the roles it acts with and choose **Make key**. The key is shown once; copy it then, because only a fingerprint is kept and it cannot be read again.
 
 - **Use it** as `Authorization: Bearer pck_...` or as an `X-Api-Key: pck_...` header, on the same `/api/v1` endpoints a person uses. It can do what its roles allow and nothing else: a key with no role can do nothing. Give each integration its own key and the least it needs.
 - **It is not a person.** It cannot sign in to the admin, it does not appear in the staff list, and it does not count as an administrator for the "at least one administrator" rule.

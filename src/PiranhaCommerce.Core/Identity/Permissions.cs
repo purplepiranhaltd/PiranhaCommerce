@@ -46,6 +46,9 @@ public static class Permissions
     public const string WebhooksManage = "webhooks.manage";
     public const string StaffManage = "staff.manage";
 
+    /// <summary>Not assignable: held by someone who manages staff for the whole business, not just a location. Needed for roles and API keys.</summary>
+    public const string StaffManageEverywhere = "staff.manage.everywhere";
+
     /// <summary>Not assignable: held by anyone who has at least one permission, and by administrators. Lets a person into the admin.</summary>
     public const string Access = "access";
 
@@ -78,6 +81,6 @@ internal sealed class BuiltInPermissions : IPermissionContributor
         new(Permissions.ReportsView, "View reports", "Reporting", "Sales, product, customer and tax reports."),
         new(Permissions.AuditView, "View the audit log", "Reporting", "See who changed what, and when."),
         new(Permissions.WebhooksManage, "Manage webhooks", "Settings", "Create and change webhook endpoints and see their deliveries."),
-        new(Permissions.StaffManage, "Manage staff and roles", "Staff", "Create staff, assign roles, edit what each role can do, and limit staff to locations."),
+        new(Permissions.StaffManage, "Manage staff and roles", "Staff", "Add and change staff and give them roles. Given at a location, only for the people there; held for the whole business, also roles and API keys.", PerLocation: true),
     ];
 }

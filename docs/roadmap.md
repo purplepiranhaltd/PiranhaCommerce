@@ -82,8 +82,9 @@ installed plugins has moved to System > Plugins, and packages can already add to
 Agreed December 2026, built in stages.
 
 1. **Location tree** (built): locations inside one another under the default one, each holding stock or only grouping others.
-2. **Roles per location** (built, except managing staff by location): each assignment is a person, a location, one or more roles, and optionally
-   everything below. Existing roles became whole-business roles. Still to do: someone who manages staff at a location manages it and below, gives only roles whose permissions they hold
+2. **Roles per location** (built): each assignment is a person, a location, one or more roles, and optionally everything below. Existing roles
+   became whole-business roles. Someone who manages staff at a location (and below, when passed down) sees only the people there, can bring in
+   others by email address, gives only roles whose permissions they hold
    there, and changes an account only when all its assignments are inside their area. Editing roles needs it on the top location.
 3. **Several supplying locations:** a business ticks which locations supply online orders. An order is allocated when placed and may be split into
    shipments. The rule is replaceable, with two built in: priority order (fewest locations, highest ranked first) and staff decide.

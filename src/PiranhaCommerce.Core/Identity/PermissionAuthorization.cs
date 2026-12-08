@@ -30,6 +30,7 @@ public static class PermissionPolicies
     public const string AuditView = Prefix + Permissions.AuditView;
     public const string WebhooksManage = Prefix + Permissions.WebhooksManage;
     public const string StaffManage = Prefix + Permissions.StaffManage;
+    public const string StaffManageEverywhere = Prefix + Permissions.StaffManageEverywhere;
     public const string Access = Prefix + Permissions.Access;
     public const string Administrator = Prefix + Permissions.Administrator;
     public const string SignedIn = Prefix + Permissions.SignedIn;

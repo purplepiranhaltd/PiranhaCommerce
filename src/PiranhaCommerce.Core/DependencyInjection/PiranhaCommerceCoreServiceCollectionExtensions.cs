@@ -30,6 +30,7 @@ public static class PiranhaCommerceCoreServiceCollectionExtensions
         services.AddOptions<BrandingOptions>().BindConfiguration(BrandingOptions.SectionName);
         services.AddOptions<StaffSecurityOptions>().BindConfiguration(StaffSecurityOptions.SectionName);
         services.TryAddScoped<StaffCaller>();
+        services.TryAddScoped<PiranhaCommerce.Core.Identity.StaffRules>();
         services.TryAddScoped<IStaffAdminService, StaffAdminService>();
         services.TryAddScoped<IStaffSecurityService, StaffSecurityService>();
         services.AddAuthorizationCore();

@@ -11,9 +11,9 @@ internal sealed class AdminCoreMenu : IAdminMenuContributor
     [
         new("staff", "Staff", Icon: "users", Order: 85),
         new("staff.people", "People", "/admin/staff", Order: 86, ParentKey: "staff", RequiredPermission: Permissions.StaffManage),
-        new("staff.roles", "Roles", "/admin/staff/roles", Order: 87, ParentKey: "staff", RequiredPermission: Permissions.StaffManage),
+        new("staff.roles", "Roles", "/admin/staff/roles", Order: 87, ParentKey: "staff", RequiredPermission: Permissions.StaffManageEverywhere),
         new(AdminMenuService.SystemKey, "System", Icon: "cog", Order: 90),
         new("system.plugins", "Plugins", "/admin/system/plugins", Order: 91, ParentKey: AdminMenuService.SystemKey, RequiredPermission: Permissions.SettingsManage),
-        new("system.apikeys", "API keys", "/admin/staff/api-keys", Order: 92, ParentKey: AdminMenuService.SystemKey, RequiredPermission: Permissions.StaffManage),
+        new("system.apikeys", "API keys", "/admin/staff/api-keys", Order: 92, ParentKey: AdminMenuService.SystemKey, RequiredPermission: Permissions.StaffManageEverywhere),
     ];
 }

@@ -1,8 +1,7 @@
 @* Panel for AdminSlots.StaffPersonPanels. Where a person's roles apply; saves independently of the person form. *@
 @using PiranhaCommerce.Core.Identity
 @inject AdminScopeRunner Scope
-@inject StaffPermissionService Permissions
-
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth
 <div class="pc-card">
     <h2 style="margin-top:0">Locations</h2>
     @if (_error is not null) { <p class="pc-error" role="alert">@_error</p> }
@@ -18,43 +17,55 @@
     }
     else
     {
-        <label><input type="checkbox" @bind="_everywhere" /> The stock permissions in their roles apply at every location</label>
-        <p class="pc-muted">
-            Below you can also give a role at one location. For now only a role's stock permissions count there; everything else in it
-            comes from the roles above.
-        </p>
+        if (_self) { <p class="pc-muted">You cannot change your own roles at a location.</p> }
+        <fieldset disabled="@_self" style="border:0;padding:0;margin:0">
+            @if (_managesEverywhere)
+            {
+                <label><input type="checkbox" @bind="_everywhere" /> The stock permissions in their roles apply at every location</label>
+                <p class="pc-muted">
+                    Below you can also give a role at one location. There it counts only for stock work and managing staff; everything else in
+                    it comes from the roles above.
+                </p>
+            }
+            else
+            {
+                <p class="pc-muted">Only the locations you manage are shown. Anything they have elsewhere stays as it is.</p>
+            }
 
-        @foreach (var row in _rows)
-        {
-            <fieldset @key="row">
-                <legend>At a location</legend>
-                <label>Location
-                    <select @bind="row.LocationId">
-                        @foreach (var (l, depth) in StockLocationTree.Flatten(_locations))
-                        {
-                            <option value="@l.Id">@(new string(' ', depth * 3))@l.Name (@l.Code)</option>
-                        }
-                    </select>
-                </label>
-                @foreach (var name in _roles.Union(row.Roles))
-                {
-                    <label style="display:block">
-                        <input type="checkbox" checked="@row.Roles.Contains(name)" @onchange="e => Tick(row, name, (bool)e.Value!)" /> @name
+            @foreach (var row in _rows)
+            {
+                var here = _choices.FirstOrDefault(c => c.LocationId == row.LocationId);
+                <fieldset @key="row">
+                    <legend>At a location</legend>
+                    <label>Location
+                        <select @bind="row.LocationId">
+                            @foreach (var c in _choices)
+                            {
+                                <option value="@c.LocationId">@(new string(' ', c.Depth * 3))@c.Name (@c.Code)</option>
+                            }
+                            @if (here is null) { <option value="@row.LocationId">A location that is not active</option> }
+                        </select>
                     </label>
-                }
-                <label style="display:block;margin-top:.5rem"><input type="checkbox" @bind="row.PassDown" /> And every location inside it</label>
-                <button class="secondary" @onclick="() => _rows.Remove(row)">Remove</button>
-            </fieldset>
-        }
+                    @foreach (var name in (here?.Roles ?? []).Union(row.Roles))
+                    {
+                        <label style="display:block">
+                            <input type="checkbox" checked="@row.Roles.Contains(name)" disabled="@(here?.Roles.Contains(name) != true)" @onchange="e => Tick(row, name, (bool)e.Value!)" /> @name
+                        </label>
+                    }
+                    <label style="display:block;margin-top:.5rem"><input type="checkbox" @bind="row.PassDown" disabled="@(here?.CanPassDown != true)" /> And every location inside it</label>
+                    <button class="secondary" @onclick="() => _rows.Remove(row)">Remove</button>
+                </fieldset>
+            }
 
-        @if (_roles.Count == 0)
-        {
-            <p class="pc-muted">No role includes stock permissions yet. Add one under Staff, then Roles.</p>
-        }
-        <p style="display:flex;gap:.75rem;flex-wrap:wrap">
-            <button class="secondary" @onclick="Add">Add a location</button>
-            <button @onclick="SaveAsync" disabled="@_busy">Save locations</button>
-        </p>
+            @if (_choices.All(c => c.Roles.Count == 0))
+            {
+                <p class="pc-muted">There is no role you can give at a location. A role needs a stock or staff permission to be offered here.</p>
+            }
+            <p style="display:flex;gap:.75rem;flex-wrap:wrap">
+                <button class="secondary" @onclick="Add">Add a location</button>
+                <button @onclick="SaveAsync" disabled="@_busy">Save locations</button>
+            </p>
+        </fieldset>
     }
 </div>
 
@@ -63,27 +74,24 @@
 
     private sealed class Row
     {
-        public Guid LocationId { get; set; } = StockLocations.DefaultId;
+        public Guid LocationId { get; set; }
         public HashSet<string> Roles { get; } = [];
         public bool PassDown { get; set; }
     }
 
-    private List<StockLocationDto> _locations = [];
-    private List<string> _roles = [];
+    private IReadOnlyList<StaffPlaceChoice> _choices = [];
     private readonly List<Row> _rows = [];
-    private bool _everywhere = true, _administrator, _loading = true, _busy;
+    private bool _everywhere = true, _managesEverywhere, _administrator, _self, _loading = true, _busy;
     private string? _error, _message;
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
+            _self = StaffPermissionService.UserId((await Auth.GetAuthenticationStateAsync()).User) == UserId;
+            _managesEverywhere = await Scope.CanAsync(Core.Identity.Permissions.StaffManageEverywhere);
             _administrator = (await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.GetStaffAsync(UserId)))?.IsAdministrator == true;
-            _locations = (await Scope.RunAsync<IStockLocationService, IReadOnlyList<StockLocationDto>>(s => s.ListAsync())).ToList();
-            // Only roles that would do something at a location are offered.
-            _roles = (await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffRoleDto>>(s => s.ListRolesAsync()))
-                .Where(r => !r.IsAdministrator && Permissions.Catalog.Expand(r.Permissions).Any(k => Permissions.Catalog.Find(k)!.PerLocation))
-                .Select(r => r.Name).ToList();
+            _choices = await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffPlaceChoice>>(s => s.ListPlaceChoicesAsync());
             if (await Scope.RunAsync<IStaffLocationService, StaffAssignmentsDto?>(s => s.GetAssignmentsAsync(UserId)) is { } current) Show(current);
         }
         catch (Exception ex) { _error = "Could not load their locations: " + ex.Message; }
@@ -102,7 +110,7 @@
         }
     }
 
-    private void Add() => _rows.Add(new Row());
+    private void Add() => _rows.Add(new Row { LocationId = _choices.Count > 0 ? _choices[0].LocationId : StockLocations.DefaultId });
 
     private static void Tick(Row row, string role, bool on) { if (on) row.Roles.Add(role); else row.Roles.Remove(role); }
 

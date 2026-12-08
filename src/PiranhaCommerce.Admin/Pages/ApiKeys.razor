@@ -1,5 +1,5 @@
 @page "/admin/staff/api-keys"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.StaffManage)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.StaffManageEverywhere)]
 @using PiranhaCommerce.Admin.Services
 @using PiranhaCommerce.Core.Identity
 @using PiranhaCommerce.Core.Validation
@@ -43,7 +43,7 @@ else
                 <td class="actions">
                     @if (k.RevokedUtc is null && (_iAmAdministrator || !k.Roles.Contains(PiranhaCommerceRoles.Administrator)))
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="staff.manage">
+                        <PiranhaCommerce.Admin.Components.Can Permission="staff.manage.everywhere">
                             <ConfirmRowButton Icon="ban" Label="Revoke" Item="k.Id" OnConfirm="() => RevokeAsync(k)" />
                         </PiranhaCommerce.Admin.Components.Can>
                     }
@@ -67,7 +67,7 @@ else
             </label>
         }
         <p class="pc-muted">Give a key the least it needs. Administrator lets it do everything.</p>
-        <PiranhaCommerce.Admin.Components.Can Permission="staff.manage">
+        <PiranhaCommerce.Admin.Components.Can Permission="staff.manage.everywhere">
             <button @onclick="CreateAsync">Make key</button>
         </PiranhaCommerce.Admin.Components.Can>
     </div>
