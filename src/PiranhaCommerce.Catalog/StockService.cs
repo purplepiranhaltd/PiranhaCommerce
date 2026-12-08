@@ -189,7 +189,7 @@ internal sealed class StockService(PiranhaCommerceDbContext db, StaffCaller call
             var changed = allowNegative
                 ? await db.Set<StockLevel>().Where(l => l.ProductId == change.ProductId && l.LocationId == at)
                     .ExecuteUpdateAsync(s => s.SetProperty(l => l.Quantity, l => l.Quantity + delta), ct)
-                : await db.Set<StockLevel>().Where(l => l.ProductId == change.ProductId && l.LocationId == at && l.Quantity + delta >= 0)
+                : await db.Set<StockLevel>().Where(l => l.ProductId == change.ProductId && l.LocationId == at && (delta >= 0 || l.Quantity + delta >= 0))
                     .ExecuteUpdateAsync(s => s.SetProperty(l => l.Quantity, l => l.Quantity + delta), ct);
             if (changed == 0)
                 throw new PiranhaCommerceConflictException($"Not enough stock for {change.Label ?? "a product"}.");

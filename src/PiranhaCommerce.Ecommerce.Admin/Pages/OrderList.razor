@@ -16,6 +16,10 @@
         }
     </select>
     <button class="secondary" @onclick="SearchAsync">Search</button>
+    @if (_waiting > 0 || _onlyWaiting)
+    {
+        <label><input type="checkbox" @bind="_onlyWaiting" @bind:after="SearchAsync" /> Only those waiting for a place to be chosen (@_waiting)</label>
+    }
 </div>
 
 @if (_error is not null)
@@ -44,7 +48,7 @@ else
                 <td><a href="/admin/orders/@o.Id">@o.Reference</a></td>
                 <td>@o.CreatedUtc.ToString("dd MMM yyyy HH:mm") UTC</td>
                 <td>@o.Email</td>
-                <td>@o.Stage</td>
+                <td>@o.Stage@if (o.AwaitingAllocation) { <div class="pc-muted">Choose where to send from</div> }</td>
                 <td>@o.PaymentStatus</td>
                 <td style="text-align:right">@o.Total.ToString("N2") @o.Currency</td>
             </tr>
@@ -63,6 +67,8 @@ else
     private PagedResult<OrderSummaryDto>? _result;
     private string? _search;
     private string _stage = "";
+    private bool _onlyWaiting;
+    private int _waiting;
     private string? _error;
     private int _page = 1;
 
@@ -74,7 +80,8 @@ else
         {
             _error = null;
             OrderStage? stage = Enum.TryParse<OrderStage>(_stage, out var s) ? s : null;
-            _result = await Scope.RunAsync<IOrderService, PagedResult<OrderSummaryDto>>(o => o.ListAsync(_page, null, stage, _search));
+            _result = await Scope.RunAsync<IOrderService, PagedResult<OrderSummaryDto>>(o => o.ListAsync(_page, null, stage, _search, default, _onlyWaiting));
+            _waiting = await Scope.RunAsync<IFulfilmentService, int>(f => f.AwaitingAllocationCountAsync());
         }
         catch (Exception ex)
         {

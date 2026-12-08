@@ -62,6 +62,9 @@ public interface IOrderAllocationRule
     string Title { get; }
     string Description { get; }
 
+    /// <summary>True when what the rule chooses is only a proposal: nothing is sent until staff have confirmed or changed it.</summary>
+    bool NeedsConfirmation => false;
+
     /// <summary>Null when the order cannot be supplied.</summary>
     Task<IReadOnlyList<AllocationShare>?> AllocateAsync(AllocationRequest request, CancellationToken ct = default);
 }
@@ -124,6 +127,20 @@ public sealed class PriorityAllocationRule : IOrderAllocationRule
             for (var j = i + 1; j < size; j++) chosen[j] = chosen[j - 1] + 1;
         }
     }
+}
+
+/// <summary>The priority rule's choice, held until staff confirm it or move it.</summary>
+public sealed class StaffDecideAllocationRule : IOrderAllocationRule
+{
+    public const string RuleKey = "staff";
+    private readonly PriorityAllocationRule _priority = new();
+
+    public string Key => RuleKey;
+    public string Title => "Staff decide";
+    public string Description => "Stock is set aside by priority order when the order is placed, so it cannot be sold twice. Staff then confirm where it is sent from, or move it, before anything can be sent.";
+    public bool NeedsConfirmation => true;
+
+    public Task<IReadOnlyList<AllocationShare>?> AllocateAsync(AllocationRequest request, CancellationToken ct = default) => _priority.AllocateAsync(request, ct);
 }
 
 // ---- Settings --------------------------------------------------------------------------------------------------------------

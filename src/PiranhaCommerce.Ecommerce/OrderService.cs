@@ -16,7 +16,7 @@ namespace PiranhaCommerce.Ecommerce;
 public interface IOrderService
 {
     /// <summary>Newest first. <paramref name="search"/> matches an order number (with or without the ORD- prefix) or part of the email.</summary>
-    Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default);
+    Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false);
 
     Task<OrderDto?> GetAsync(Guid id, CancellationToken ct = default);
 
@@ -50,11 +50,12 @@ internal sealed partial class OrderService(
     IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules,
     IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
-    public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default)
+    public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false)
     {
         var (p, size) = Paging.Normalize(page, pageSize);
         var query = db.Set<Order>().AsNoTracking().AsQueryable();
         if (stage is { } s) query = query.Where(o => o.Stage == s);
+        if (awaitingAllocation) query = query.Where(o => o.AwaitingAllocation && (o.Stage == OrderStage.Placed || o.Stage == OrderStage.Processing));
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -65,24 +66,24 @@ internal sealed partial class OrderService(
                 query = query.Where(o => o.Email.Contains(term));
         }
 
-        return await PageAsync(query, p, size, ct);
+        return await PageAsync(query, p, size, forStaff: true, ct);
     }
 
     public async Task<PagedResult<OrderSummaryDto>> ListForCustomerAsync(Guid customerId, int? page, int? pageSize, CancellationToken ct = default)
     {
         var (p, size) = Paging.Normalize(page, pageSize);
-        return await PageAsync(db.Set<Order>().AsNoTracking().Where(o => o.CustomerId == customerId), p, size, ct);
+        return await PageAsync(db.Set<Order>().AsNoTracking().Where(o => o.CustomerId == customerId), p, size, forStaff: false, ct);
     }
 
     public async Task<OrderDto?> GetForCustomerAsync(Guid customerId, Guid id, CancellationToken ct = default)
         => await WithPaymentsAsync(await db.Set<Order>().AsNoTracking().Include(o => o.Lines).Include(o => o.Discounts).AsSplitQuery()
             .FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == customerId, ct), ct);
 
-    private async Task<PagedResult<OrderSummaryDto>> PageAsync(IQueryable<Order> query, int p, int size, CancellationToken ct)
+    private async Task<PagedResult<OrderSummaryDto>> PageAsync(IQueryable<Order> query, int p, int size, bool forStaff, CancellationToken ct)
     {
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(o => o.Number).Skip((p - 1) * size).Take(size)
-            .Select(o => new { o.Id, o.Number, o.Stage, o.Email, o.Currency, o.Total, o.CreatedUtc })
+            .Select(o => new { o.Id, o.Number, o.Stage, o.Email, o.Currency, o.Total, o.CreatedUtc, o.AwaitingAllocation })
             .ToListAsync(ct);
         var ids = items.Select(o => o.Id).ToList();
         var sums = await db.Set<Payment>().AsNoTracking().Where(x => ids.Contains(x.OrderId))
@@ -91,7 +92,8 @@ internal sealed partial class OrderService(
             sums.Where(x => x.OrderId == id && x.Kind == PaymentKind.Payment).Sum(x => x.Sum),
             sums.Where(x => x.OrderId == id && x.Kind == PaymentKind.Refund).Sum(x => x.Sum));
         return new PagedResult<OrderSummaryDto>(
-            items.Select(o => new OrderSummaryDto(o.Id, o.Number, OrderNumbers.Format(o.Number), o.Stage, StatusFor(o.Id, o.Total), o.Email, o.Currency, o.Total, o.CreatedUtc)).ToList(),
+            items.Select(o => new OrderSummaryDto(o.Id, o.Number, OrderNumbers.Format(o.Number), o.Stage, StatusFor(o.Id, o.Total), o.Email, o.Currency, o.Total, o.CreatedUtc,
+                forStaff && o.AwaitingAllocation && o.Stage is OrderStage.Placed or OrderStage.Processing)).ToList(),
             p, size, total);
     }
 
@@ -288,6 +290,7 @@ internal sealed partial class OrderService(
                         throw new PiranhaCommerceConflictException($"Not enough stock for {(missing is null ? "this order" : "\"" + missing.Name + "\"")}.");
                     }
                     OnlineSupply.Check(request, shares, rule.Key);
+                    order.AwaitingAllocation = rule.NeedsConfirmation;
                     var byLine = order.Lines.ToDictionary(l => l.Id);
                     try
                     {
@@ -373,11 +376,14 @@ internal sealed partial class OrderService(
     /// <param name="onlyIfUnpaid">Used by expiry: the order must still be at Placed and have no payment at all, checked after its row is held.</param>
     private async Task<OrderDto?> ChangeStageCoreAsync(Guid id, OrderStage to, string? actor, bool onlyIfUnpaid, CancellationToken ct)
     {
-        var current = await db.Set<Order>().AsNoTracking().Where(o => o.Id == id).Select(o => new { o.Stage, o.Number, o.Currency, o.PromotionId, o.VoucherId, o.VoucherPaid }).FirstOrDefaultAsync(ct);
+        var current = await db.Set<Order>().AsNoTracking().Where(o => o.Id == id).Select(o => new { o.Stage, o.Number, o.Currency, o.PromotionId, o.VoucherId, o.VoucherPaid, o.AwaitingAllocation }).FirstOrDefaultAsync(ct);
         if (current is null) return null;
         if (!OrderStages.Next(current.Stage).Contains(to))
             throw new PiranhaCommerceConflictException($"An order that is {current.Stage} cannot be moved to {to}.");
         if (onlyIfUnpaid && current.Stage != OrderStage.Placed) throw new PiranhaCommerceConflictException("The order has moved on.");
+        // Completing says everything has been sent, which needs a decision about where from. (It is only ever cleared, so this check holds.)
+        if (to == OrderStage.Completed && current.AwaitingAllocation)
+            throw new PiranhaCommerceConflictException("Confirm where this order is sent from first.");
 
         if (to == OrderStage.Processing && options.Value.RequirePaymentBeforeProcessing)
         {
@@ -389,16 +395,16 @@ internal sealed partial class OrderService(
 
         var from = current.Stage;
         // A cancelled order puts each part back where it was taken from.
-        var returning = new List<StockChange>();
-        if (to == OrderStage.Cancelled)
+        async Task<List<StockChange>> ReturningAsync(CancellationToken token)
         {
-            var ordered = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == id).ToDictionaryAsync(l => l.Id, ct);
-            returning = (await OnlineSupply.AllocationsAsync(db, options.Value, id, ct)).OrderBy(a => ordered[a.OrderLineId].Position)
+            var ordered = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == id).ToDictionaryAsync(l => l.Id, token);
+            return (await OnlineSupply.AllocationsAsync(db, options.Value, id, token)).OrderBy(a => ordered[a.OrderLineId].Position)
                 .Select(a => new StockChange(ordered[a.OrderLineId].ProductId, a.Quantity, "Order cancelled", OrderNumbers.Format(current.Number), "\"" + ordered[a.OrderLineId].Name + "\"", a.LocationId))
                 .ToList();
-            foreach (var place in returning.GroupBy(r => r.LocationId!.Value))
-                await stock.EnsureLevelsAsync(place.Select(r => r.ProductId), place.Key, ct);
         }
+        if (to == OrderStage.Cancelled)
+            foreach (var place in (await ReturningAsync(ct)).GroupBy(r => r.LocationId!.Value))
+                await stock.EnsureLevelsAsync(place.Select(r => r.ProductId), place.Key, ct); // before the transaction
 
         var strategy = db.Database.CreateExecutionStrategy();
         try
@@ -497,6 +503,8 @@ internal sealed partial class OrderService(
                         }
                     }
 
+                    // Read now the order row is held: its stock may have just been moved to another location.
+                    var returning = to == OrderStage.Cancelled ? await ReturningAsync(token) : [];
                     if (returning.Count > 0)
                     {
                         await stock.ApplyInTransactionAsync(returning, returning[0].LocationId!.Value, allowNegative: true, actor, token);
@@ -549,7 +557,8 @@ internal sealed partial class OrderService(
         ToDto(o.ShippingAddress), ToDto(o.BillingAddress),
         o.Lines.OrderBy(l => l.Position).Select(l => new OrderLineDto(l.ProductId, l.Name, l.Sku, l.UnitPrice, l.Quantity, l.LineTotal, l.TaxName, l.TaxRate, l.TaxAmount, l.DiscountAmount, l.Id, l.QuantityShipped, l.QuantityReturned)).ToList(),
         // Once anything has left, cancelling is no longer offered: what was sent comes back as a return instead.
-        OrderStages.Next(o.Stage).Where(s => s != OrderStage.Cancelled || o.Lines.All(l => l.QuantityShipped == 0)).ToList(),
+        OrderStages.Next(o.Stage).Where(s => s != OrderStage.Cancelled || o.Lines.All(l => l.QuantityShipped == 0))
+            .Where(s => s != OrderStage.Completed || !o.AwaitingAllocation).ToList(),
         o.CreatedUtc, o.UpdatedUtc, o.ShippingTax, TaxBreakdown(o), o.DiscountTotal, o.PromotionCode, shipments,
         o.Discounts.OrderBy(d => d.Name).Select(d => new AppliedDiscountDto(d.Name, d.Code, d.Amount, d.FreeShipping)).ToList());
 

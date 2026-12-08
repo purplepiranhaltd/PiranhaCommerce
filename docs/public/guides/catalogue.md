@@ -120,13 +120,24 @@ A role can be given at one location, and passed down to those inside it: see [Ro
 
 ### Locations that supply online orders
 
-Under **Orders > Online supply** you tick the locations that send online orders and put them in order of preference (`GET` and `PUT /online-supply` with `locationIds`, most preferred first; changing it needs `settings.manage`). Until you do, there is one: the top location, or the one named in the older `PiranhaCommerce:Ecommerce:StockLocationId` setting, which saving this page replaces.
+Under **Orders > Online supply** you tick the locations that send online orders and put them in order of preference (`GET` and `PUT /online-supply` with `locationIds`, most preferred first, and optionally `rule`: `priority` or `staff`; changing it needs `settings.manage`). Until you do, there is one: the top location, or the one named in the older `PiranhaCommerce:Ecommerce:StockLocationId` setting, which saving this page replaces.
 
 - **The shop offers what they hold between them.** Stock anywhere else is not for sale online.
 - **Each order takes its stock when it is placed.** The whole order comes from the most preferred location that has all of it. If none does, as few locations as possible are used, splitting a line if need be. With more than twelve supplying locations they are simply used in order.
 - **Where it came from is kept with the order** and shown to staff only (`GET /orders/{id}/allocations`). Shoppers are not told.
 - **Changing the list leaves placed orders alone.** They are sent from, cancelled back to and returned to the locations they took from.
-- **Your own rule.** Register an `IOrderAllocationRule` and it can be chosen on the same page. Its answer is checked: each line exactly its quantity, from supplying locations, within what they have.
+- **Your own rule.** Register an `IOrderAllocationRule` and it can be chosen on the same page. Its answer is checked: each line exactly its quantity, from supplying locations, within what they have. Return `true` from `NeedsConfirmation` to have staff confirm its choices.
+
+#### Staff decide
+
+The second rule built in. Stock is still set aside by priority order the moment an order is placed, so it cannot be sold twice, but the order then **waits for a decision**: it cannot be sent or marked completed until someone has confirmed where it comes from, or moved it. The order list marks those waiting and can show only them (`GET /orders?awaitingAllocation=true`). Changing the rule leaves placed orders as they are: one already waiting still needs its decision.
+
+#### Moving an order's stock
+
+Under either rule, items not yet sent can be moved to another supplying location from the order page (needs `orders.fulfil`). The stock goes back on one shelf and comes off the other together, each shown in the stock ledger as **Order moved**, and is refused if the new location has not got it.
+
+- `GET /orders/{id}/allocations/choices`: for each item still to send, what is set aside where and what else each location has.
+- `PUT /orders/{id}/allocations` with `shares` (`orderLineId`, `locationId`, `quantity`). The shares for an item must add up to what is left to send; items not listed stay as they are. Send no shares to confirm things as they are.
 
 ### Low stock alerts
 

@@ -240,7 +240,7 @@ public partial class StaffAdminPermissionTests(PiranhaCommerceFactory factory) :
         // reads whose names do not start with Get or List
         "IBrandService.NamesForProductsAsync", "ITagService.NamesForProductsAsync", "ISpecificationService.LabelsForProductsAsync", "ICustomerGroupService.GroupsOfAsync",
         "ICustomerSignInAdminService.HistoryAsync", "IGroupPricingService.PricesAsync", "IDisputeService.OpenCountAsync", "IDisputeService.OpenFileAsync",
-        "IUnreconciledPaymentService.OpenCountAsync", "IReturnRequestService.WaitingCountAsync", "IProductImageService.OpenAsync", "IProductRelationService.ForProductAsync",
+        "IUnreconciledPaymentService.OpenCountAsync", "IReturnRequestService.WaitingCountAsync", "IFulfilmentService.AwaitingAllocationCountAsync", "IProductImageService.OpenAsync", "IProductRelationService.ForProductAsync",
         "IProductRelationService.CrossSellForBasketAsync", "IReportService.SalesAsync", "IReportService.ProductsAsync", "IReportService.CategoriesAsync",
         "IReportService.CustomersAsync", "IReportService.TaxAsync", "IReviewPhotoService.OpenAnyAsync", "IReviewPhotoService.OpenOwnAsync",
         "IReviewPhotoService.OpenPublicAsync", "IStockAlertService.DemandAsync", "IWishlistService.DemandAsync", "IStockTransferService.InTransitCountAsync",

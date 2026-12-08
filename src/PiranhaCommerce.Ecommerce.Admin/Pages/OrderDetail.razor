@@ -111,6 +111,45 @@ else
         <p class="pc-muted">Names and prices are copies taken when the order was placed.</p>
     </div>
 
+    @if (_choices is { Lines.Count: > 0 } && _canFulfil && (_choices.AwaitingDecision || _choices.Lines.Any(x => x.Locations.Count > 1)))
+    {
+        <div class="pc-card">
+            <h2 style="margin-top:0">Where to send from</h2>
+            @if (_choices.AwaitingDecision)
+            {
+                <p role="status"><strong>Waiting for a decision.</strong> Nothing can be sent until this is confirmed.</p>
+            }
+            <p class="pc-muted">The stock is already set aside as shown. Change the numbers to move it; those for each item must add up to what is left to send.</p>
+            <table class="pc-table">
+                <thead><tr><th>Product</th><th style="text-align:right">To send</th><th>From</th></tr></thead>
+                <tbody>
+                @foreach (var l in _choices.Lines)
+                {
+                    var line = l;
+                    <tr @key="line.OrderLineId">
+                        <td>@line.Name</td>
+                        <td style="text-align:right">@line.ToSend</td>
+                        <td>
+                            @foreach (var c in line.Locations)
+                            {
+                                var choice = c;
+                                var key = (line.OrderLineId, choice.LocationId);
+                                <label style="display:flex; gap:.75rem; align-items:center">
+                                    <input type="number" min="0" max="@(choice.Held + choice.Free)" style="width:5em" value="@_from.GetValueOrDefault(key)"
+                                           @onchange="e => _from[key] = int.TryParse(e.Value?.ToString(), out var n) && n > 0 ? n : 0"
+                                           aria-label="@($"{line.Name} from {choice.LocationName}")" />
+                                    <span>@choice.LocationName <span class="pc-muted">(@choice.Free more in stock)</span></span>
+                                </label>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            <button type="button" disabled="@_busy" @onclick="DecideAsync">@(_choices.AwaitingDecision ? "Confirm" : "Move stock")</button>
+        </div>
+    }
+
     <div class="pc-card">
         <h2 style="margin-top:0">Sending</h2>
         @if (OrderPlaces.Count == 1)
@@ -120,7 +159,7 @@ else
         <table class="pc-table">
             <thead>
                 <tr><th>Product</th>@if (Split) { <th>Taken from</th> }<th style="text-align:right">Bought</th><th style="text-align:right">Sent</th><th style="text-align:right">Returned</th>
-                    @if (_order.Stage == OrderStage.Processing) { <th style="text-align:right">Send now</th> }</tr>
+                    @if (CanSendNow) { <th style="text-align:right">Send now</th> }</tr>
             </thead>
             <tbody>
             @foreach (var l in _order.Lines)
@@ -140,7 +179,7 @@ else
                     <td style="text-align:right">@l.Quantity</td>
                     <td style="text-align:right">@l.QuantityShipped</td>
                     <td style="text-align:right">@l.QuantityReturned</td>
-                    @if (_order.Stage == OrderStage.Processing)
+                    @if (CanSendNow)
                     {
                         <td style="text-align:right">
                             @if (l.QuantityShipped < l.Quantity)
@@ -158,6 +197,10 @@ else
         @if (_order.Stage == OrderStage.Placed)
         {
             <p class="pc-muted">Move the order to Processing, then record each parcel here as it leaves.</p>
+        }
+        else if (_order.Stage == OrderStage.Processing && _canFulfil && _choices is { AwaitingDecision: true })
+        {
+            <p class="pc-muted">Confirm where to send from, above, then record each parcel here.</p>
         }
         else if (_order.Stage == OrderStage.Processing && _canFulfil)
         {
@@ -457,6 +500,28 @@ else
     private string _refundKey = Guid.NewGuid().ToString("N");
 
     private IReadOnlyList<AllocationDto> _allocations = [];
+    private AllocationChoicesDto? _choices;
+    private readonly Dictionary<(Guid Line, Guid Location), int> _from = new();
+
+    private async Task DecideAsync()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            var input = new AllocationDecisionInput
+            {
+                Shares = _choices!.Lines.SelectMany(l => l.Locations.Select(c => new AllocationShareInput
+                    { OrderLineId = l.OrderLineId, LocationId = c.LocationId, Quantity = _from.GetValueOrDefault((l.OrderLineId, c.LocationId)) })).ToList(),
+            };
+            var actor = await Auth.GetActorAsync();
+            await Scope.RunAsync<IFulfilmentService, AllocationChoicesDto?>(s => s.DecideAllocationAsync(Id, input, actor));
+        }
+        catch (PiranhaCommerceValidationException ex) { _error = string.Join(" ", ex.Errors.SelectMany(e => e.Value)); }
+        catch (PiranhaCommerceConflictException ex) { _error = ex.Message; }
+        catch (Exception ex) { _error = "Could not save that: " + ex.Message; }
+        finally { _busy = false; }
+        await ReloadAsync();
+    }
     private List<SupplyLocationDto> _holding = [];
     private Guid? _sendFrom, _returnTo;
 
@@ -467,6 +532,8 @@ else
     private List<(Guid Id, string Name)> Waiting => _allocations.Where(a => a.QuantityShipped < a.Quantity).Select(a => (a.LocationId, a.LocationName)).Distinct().ToList();
 
     private bool Split => OrderPlaces.Count > 1;
+
+    private bool CanSendNow => _order!.Stage == OrderStage.Processing && _choices is not { AwaitingDecision: true };
 
     private static int QtyOf(Dictionary<Guid, int> map, Guid id) => map.GetValueOrDefault(id);
 
@@ -497,6 +564,10 @@ else
         _allocations = await Scope.RunAsync<IFulfilmentService, IReadOnlyList<AllocationDto>?>(s => s.ListAllocationsAsync(Id)) ?? [];
         _holding = (await Scope.RunAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.GetAsync())).Locations.OrderBy(l => l.Name).ToList();
         if (Waiting.All(w => w.Id != _sendFrom)) _sendFrom = null;
+        _choices = await Scope.RunAsync<IFulfilmentService, AllocationChoicesDto?>(s => s.GetAllocationChoicesAsync(Id));
+        _from.Clear();
+        foreach (var l in _choices?.Lines ?? [])
+            foreach (var c in l.Locations) _from[(l.OrderLineId, c.LocationId)] = c.Held;
         _disputes = (await Scope.RunAsync<IDisputeService, IReadOnlyList<PaymentDisputeDto>?>(s => s.ListForOrderAsync(Id)))?.ToList();
         _requests = (await Scope.RunAsync<IReturnRequestService, IReadOnlyList<ReturnRequestDto>?>(s => s.ListForOrderAsync(Id)))?.ToList();
         var refunders = _providers.Where(x => x.CanRefund).Select(x => x.Name).ToHashSet();
@@ -687,7 +758,7 @@ else
         {
             var actor = await Auth.GetActorAsync();
             var updated = await Scope.RunAsync<IOrderService, OrderDto?>(s => s.ChangeStageAsync(Id, to, actor));
-            if (updated is null) _notFound = true; else { _order = updated; await LoadPaymentsAsync(); }
+            if (updated is null) _notFound = true; else { _order = updated; await LoadPaymentsAsync(); } // reloads the choices too
         }
         catch (PiranhaCommerceConflictException ex)
         {

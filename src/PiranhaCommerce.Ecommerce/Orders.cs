@@ -83,6 +83,8 @@ public class Order : AuditableEntity
     public DateTimeOffset? ErasedUtc { get; set; }
     public OrderAddress? ShippingAddress { get; set; }
     public OrderAddress? BillingAddress { get; set; }
+    /// <summary>Staff have yet to confirm where it is sent from. Nothing can be sent until they have.</summary>
+    public bool AwaitingAllocation { get; set; }
     public List<OrderLine> Lines { get; set; } = [];
 }
 
@@ -194,7 +196,8 @@ public sealed record OrderLineDto(
 }
 
 public sealed record OrderSummaryDto(
-    Guid Id, long Number, string Reference, OrderStage Stage, PaymentStatus PaymentStatus, string Email, string Currency, decimal Total, DateTimeOffset CreatedUtc);
+    Guid Id, long Number, string Reference, OrderStage Stage, PaymentStatus PaymentStatus, string Email, string Currency, decimal Total, DateTimeOffset CreatedUtc,
+    bool AwaitingAllocation = false);
 
 public sealed record OrderDto(
     Guid Id, long Number, string Reference, OrderStage Stage, Guid? CustomerId, string Email, string Currency, decimal Subtotal,

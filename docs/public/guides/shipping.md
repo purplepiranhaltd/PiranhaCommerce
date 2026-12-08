@@ -56,7 +56,7 @@ Not built: rates by basket value or item count, live carrier rates, labels, pick
 
 Parcels are recorded on the order page in the admin, or with `POST /orders/{id}/shipments`: what left, with an optional carrier, tracking number and https tracking link.
 
-- **Only a Processing order ships.** Leave the lines out to send everything left.
+- **Only a Processing order ships.** Leave the lines out to send everything left. Under the [staff decide](catalogue.md#staff-decide) rule, where it comes from must be confirmed first.
 - **Completion follows shipping.** When the last item goes, the order becomes Completed in the same transaction. Marking an order Completed by hand records anything not yet sent, as one shipment from each location, so Completed always means everything has been sent.
 - **Stock is not touched.** It came off the shelf when the order was placed.
 - **Orders split between locations** ([online supply](catalogue.md#locations-that-supply-online-orders)). A parcel leaves one location and holds only what was taken there. Say which with `locationId`; it can be left out when only one location could have sent those items. Sending everything with neither lines nor a location records one parcel from each, each with its own email to the buyer, and the same carrier and tracking number on all of them, so send them one at a time if they differ. The response is the first parcel; `GET /orders/{id}/shipments` lists them all. Staff see each parcel's `locationId`, as does the `shipment.created` webhook.

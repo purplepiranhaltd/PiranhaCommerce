@@ -168,6 +168,39 @@ public sealed record ReturnDto(
     Guid Id, Guid OrderId, DateTimeOffset CreatedUtc, string Reason, string? Note, string? Actor, decimal SuggestedRefund, bool ShippingIncluded,
     IReadOnlyList<ReturnLineDto> Lines);
 
+/// <summary>Where one line's unsent items could be taken from. <paramref name="Held"/> is what the order has set aside there now, <paramref name="Free"/> what else is on the shelf.</summary>
+public sealed record AllocationChoiceDto(Guid LocationId, string LocationName, int Held, int Free);
+
+public sealed record AllocationChoiceLineDto(Guid OrderLineId, string Name, string? Sku, int ToSend, IReadOnlyList<AllocationChoiceDto> Locations);
+
+/// <param name="AwaitingDecision">Nothing can be sent until staff have confirmed or changed where it comes from.</param>
+public sealed record AllocationChoicesDto(bool AwaitingDecision, IReadOnlyList<AllocationChoiceLineDto> Lines);
+
+public sealed class AllocationShareInput
+{
+    public Guid OrderLineId { get; set; }
+    public Guid LocationId { get; set; }
+    public int Quantity { get; set; }
+}
+
+public sealed class AllocationDecisionInput : IValidatableObject
+{
+    /// <summary>
+    /// Where each line's unsent items are to come from. The shares given for a line must add up to what is left to send; a line not listed
+    /// stays as it is. Leave out altogether to confirm what is already set aside.
+    /// </summary>
+    public List<AllocationShareInput>? Shares { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Shares is { Count: > 1000 }) yield return new ValidationResult("Too many shares.", [nameof(Shares)]);
+        else if (Shares is not null && Shares.Any(s => s is null || s.Quantity < 0 || s.Quantity > OrderLineQuantity.Max))
+            yield return new ValidationResult($"Each quantity must be between 0 and {OrderLineQuantity.Max}.", [nameof(Shares)]);
+        else if (Shares is not null && Shares.Select(s => (s.OrderLineId, s.LocationId)).Distinct().Count() != Shares.Count)
+            yield return new ValidationResult("List each item once for each location.", [nameof(Shares)]);
+    }
+}
+
 // ---- Refund suggestion -----------------------------------------------------------------------------------------------------
 
 public static class RefundSuggestion
@@ -202,6 +235,19 @@ public interface IFulfilmentService
 
     /// <summary>Which locations the order's stock was taken from. Null when the order does not exist.</summary>
     Task<IReadOnlyList<AllocationDto>?> ListAllocationsAsync(Guid orderId, CancellationToken ct = default);
+
+    /// <summary>What could be moved where, for an order still being sent. Null when the order does not exist.</summary>
+    Task<AllocationChoicesDto?> GetAllocationChoicesAsync(Guid orderId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Confirms where the order is sent from, or moves unsent items to other supplying locations: the stock goes back on one shelf and
+    /// comes off the other, in one transaction. Conflict when a location has not got enough.
+    /// </summary>
+    [RequiresPermission(Permissions.OrdersFulfil)]
+    Task<AllocationChoicesDto?> DecideAllocationAsync(Guid orderId, AllocationDecisionInput input, string? actor = null, CancellationToken ct = default);
+
+    /// <summary>Orders waiting for staff to say where they are sent from.</summary>
+    Task<int> AwaitingAllocationCountAsync(CancellationToken ct = default);
 
     /// <summary>Oldest first. Null when the order does not exist.</summary>
     Task<IReadOnlyList<ReturnDto>?> ListReturnsAsync(Guid orderId, CancellationToken ct = default);
@@ -253,16 +299,124 @@ internal sealed class FulfilmentService(
                 places[r.LocationId].Code, places[r.LocationId].Name, r.Quantity, r.QuantityShipped)).ToList();
     }
 
+    public Task<int> AwaitingAllocationCountAsync(CancellationToken ct = default) =>
+        db.Set<Order>().CountAsync(o => o.AwaitingAllocation && (o.Stage == OrderStage.Placed || o.Stage == OrderStage.Processing), ct);
+
+    public async Task<AllocationChoicesDto?> GetAllocationChoicesAsync(Guid orderId, CancellationToken ct = default)
+    {
+        var order = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Stage, o.AwaitingAllocation }).FirstOrDefaultAsync(ct);
+        if (order is null) return null;
+        if (order.Stage is not (OrderStage.Placed or OrderStage.Processing)) return new(false, []);
+
+        var allocations = await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct);
+        var lines = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId && l.QuantityShipped < l.Quantity).OrderBy(l => l.Position).ToListAsync(ct);
+        var suppliers = await OnlineSupply.LocationsAsync(db, options.Value, ct);
+        var places = suppliers.Concat(allocations.Select(a => a.LocationId)).Distinct().ToList();
+        var names = await db.Set<StockLocation>().AsNoTracking().Where(l => places.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+        var products = lines.Select(l => l.ProductId).ToList();
+        var levels = await db.Set<StockLevel>().AsNoTracking().Where(l => products.Contains(l.ProductId) && places.Contains(l.LocationId)).ToListAsync(ct);
+
+        return new(order.AwaitingAllocation, lines.Select(line =>
+        {
+            var held = allocations.Where(a => a.OrderLineId == line.Id).ToDictionary(a => a.LocationId, a => a.Quantity - a.QuantityShipped);
+            var offered = places.Where(p => suppliers.Contains(p) || held.GetValueOrDefault(p) > 0)
+                .Select(p => new AllocationChoiceDto(p, names[p], held.GetValueOrDefault(p),
+                    (int)Math.Clamp(Math.Floor(levels.Where(l => l.ProductId == line.ProductId && l.LocationId == p).Sum(l => l.Quantity)), 0, int.MaxValue)))
+                .ToList();
+            return new AllocationChoiceLineDto(line.Id, line.Name, line.Sku, line.Quantity - line.QuantityShipped, offered);
+        }).ToList());
+    }
+
+    public async Task<AllocationChoicesDto?> DecideAllocationAsync(Guid orderId, AllocationDecisionInput input, string? actor = null, CancellationToken ct = default)
+    {
+        ModelValidator.ValidateOrThrow(input);
+        var order = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Stage, o.Number }).FirstOrDefaultAsync(ct);
+        if (order is null) return null;
+        if (order.Stage is not (OrderStage.Placed or OrderStage.Processing))
+            throw new PiranhaCommerceConflictException($"An order that is {order.Stage} has nothing left to move.");
+
+        var shares = input.Shares ?? [];
+        var products = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.Id, l => l.ProductId, ct);
+        if (shares.Any(s => !products.ContainsKey(s.OrderLineId)))
+            throw new PiranhaCommerceValidationException(nameof(AllocationDecisionInput.Shares), "One of those items is not on this order.");
+        var suppliers = await OnlineSupply.LocationsAsync(db, options.Value, ct);
+        var already = await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct);
+        if (shares.Any(s => s.Quantity > 0 && !suppliers.Contains(s.LocationId) && !already.Any(a => a.OrderLineId == s.OrderLineId && a.LocationId == s.LocationId)))
+            throw new PiranhaCommerceValidationException(nameof(AllocationDecisionInput.Shares), "Choose from the locations that supply online orders.");
+        foreach (var place in shares.Where(s => s.Quantity > 0).GroupBy(s => s.LocationId))
+            await stock.EnsureLevelsAsync(place.Select(s => products[s.OrderLineId]), place.Key, ct); // before the transaction
+
+        var reference = OrderNumbers.Format(order.Number);
+        var strategy = db.Database.CreateExecutionStrategy();
+        try
+        {
+            // The input says how things should end up, so running this again after a lost commit changes nothing further.
+            await strategy.ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+                // The order row first, as for shipping and cancelling, so the three take turns.
+                var held = await db.Set<Order>().Where(o => o.Id == orderId && (o.Stage == OrderStage.Placed || o.Stage == OrderStage.Processing))
+                    .ExecuteUpdateAsync(s => s.SetProperty(o => o.UpdatedUtc, (DateTimeOffset?)DateTimeOffset.UtcNow), ct);
+                if (held == 0) throw new PiranhaCommerceConflictException("The order was changed by someone else. Reload it and try again.");
+                var wasWaiting = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => o.AwaitingAllocation).FirstAsync(ct);
+
+                var lines = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.Id, ct);
+                var rows = await OnlineSupply.StoreAsync(db, options.Value, orderId, ct);
+                var changes = new List<StockChange>();
+                foreach (var wanted in shares.GroupBy(s => s.OrderLineId))
+                {
+                    var line = lines[wanted.Key];
+                    var toSend = line.Quantity - line.QuantityShipped;
+                    if (wanted.Sum(s => (long)s.Quantity) != toSend)
+                        throw new PiranhaCommerceConflictException($"\"{line.Name}\" has {toSend} left to send; the locations chosen for it must add up to that.");
+
+                    var current = rows.Where(r => r.OrderLineId == line.Id).ToDictionary(r => r.LocationId);
+                    foreach (var location in current.Keys.Union(wanted.Select(s => s.LocationId)))
+                    {
+                        var row = current.GetValueOrDefault(location);
+                        var sentHere = row?.QuantityShipped ?? 0;
+                        var before = (row?.Quantity ?? 0) - sentHere;
+                        var after = wanted.FirstOrDefault(s => s.LocationId == location)?.Quantity ?? 0;
+                        if (before == after) continue;
+
+                        changes.Add(new StockChange(line.ProductId, before - after, "Order moved", reference, $"\"{line.Name}\"", location));
+                        if (row is null) db.Add(new OrderAllocation { OrderId = orderId, OrderLineId = line.Id, LocationId = location, Quantity = after });
+                        else if (sentHere + after == 0) await db.Set<OrderAllocation>().Where(a => a.Id == row.Id).ExecuteDeleteAsync(ct);
+                        else await db.Set<OrderAllocation>().Where(a => a.Id == row.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Quantity, sentHere + after), ct);
+                    }
+                }
+
+                if (changes.Count > 0) await stock.ApplyInTransactionAsync(changes, changes[0].LocationId!.Value, allowNegative: false, actor, ct);
+                if (wasWaiting) await db.Set<Order>().Where(o => o.Id == orderId).ExecuteUpdateAsync(s => s.SetProperty(o => o.AwaitingAllocation, false), ct);
+                if (trail is not null && (wasWaiting || changes.Count > 0))
+                    await trail.RecordUpdateAsync("Order", orderId.ToString(), order.Number.ToString(),
+                        [new AuditChange("Sent from", wasWaiting ? "Waiting for a decision" : null, changes.Count > 0 ? "Stock moved" : "Confirmed")], ct);
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            throw new PiranhaCommerceConflictException("That could not be saved. Please try again.");
+        }
+        return await GetAllocationChoicesAsync(orderId, ct);
+    }
+
     public async Task<ShipmentDto?> ShipAsync(Guid orderId, ShipmentInput input, string? actor = null, CancellationToken ct = default)
     {
         ModelValidator.ValidateOrThrow(input);
 
-        var stage = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => (OrderStage?)o.Stage).FirstOrDefaultAsync(ct);
-        if (stage is null) return null;
+        var state = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Stage, o.AwaitingAllocation }).FirstOrDefaultAsync(ct);
+        if (state is null) return null;
+        var stage = state.Stage;
         if (stage != OrderStage.Processing)
             throw new PiranhaCommerceConflictException(stage == OrderStage.Placed
                 ? "Move the order to Processing before sending it."
                 : $"An order that is {stage} cannot be shipped.");
+        if (state.AwaitingAllocation) throw new PiranhaCommerceConflictException("Confirm where this order is sent from first.");
 
         // A chosen carrier gives the name, and the tracking link when the tracking number is known; the parcel keeps these as copies.
         if (input.CarrierId is { } carrierId)

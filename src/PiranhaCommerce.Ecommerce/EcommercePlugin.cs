@@ -22,6 +22,7 @@ public sealed class EcommercePlugin : IPiranhaCommercePlugin
         services.AddScoped<IPromotionService, PromotionService>();
         services.AddScoped<IStockLocationGuard, OnlineStockLocationGuard>();
         services.AddSingleton<IOrderAllocationRule, PriorityAllocationRule>();
+        services.AddSingleton<IOrderAllocationRule, StaffDecideAllocationRule>();
         services.AddScoped<IOnlineSupplyService, OnlineSupplyService>();
         services.AddSingleton<PiranhaCommerce.Core.Events.IEventTypeContributor, EcommerceEventTypes>();
         services.AddScoped<IDiscountRuleService, DiscountRuleService>();

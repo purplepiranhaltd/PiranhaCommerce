@@ -22,6 +22,7 @@ public sealed class EcommerceAdminPlugin : IPiranhaCommercePlugin
         services.AddSingleton<IAdminBadgeProvider, UnreconciledBadge>();
         services.AddSingleton<IAdminBadgeProvider, DisputesBadge>();
         services.AddSingleton<IAdminBadgeProvider, ReturnRequestsBadge>();
+        services.AddSingleton<IAdminBadgeProvider, AwaitingAllocationBadge>();
         services.AddSingleton<IAdminSlotContributor, EcommerceSlotItems>();
     }
 }
@@ -31,7 +32,7 @@ internal sealed class EcommerceAdminMenu : IAdminMenuContributor
     public IEnumerable<AdminMenuItem> GetMenuItems() =>
     [
         new("orders", "Orders", Icon: "cart", Order: 15),
-        new("orders.list", "All orders", "/admin/orders", Order: 16, ParentKey: "orders", RequiredPermission: Permissions.OrdersView),
+        new("orders.list", "All orders", "/admin/orders", Order: 16, ParentKey: "orders", BadgeKey: "awaiting-allocation", RequiredPermission: Permissions.OrdersView),
         new("reports.orders", "Orders", "/admin/orders/reports", Order: 30, ParentKey: "reports", RequiredPermission: Permissions.ReportsView),
         new("orders.shipping", "Shipping methods", "/admin/orders/shipping", Order: 17, ParentKey: "orders", RequiredPermission: Permissions.Access),
         new("orders.shippingzones", "Shipping zones", "/admin/orders/shipping-zones", Order: 17, ParentKey: "orders", RequiredPermission: Permissions.Access),

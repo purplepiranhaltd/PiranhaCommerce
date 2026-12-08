@@ -1863,6 +1863,9 @@ namespace PiranhaCommerce.Web.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AwaitingAllocation")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset>("CreatedUtc")
                         .HasColumnType("datetimeoffset");
 

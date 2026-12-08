@@ -86,9 +86,9 @@ Agreed December 2026, built in stages.
    became whole-business roles. Someone who manages staff at a location (and below, when passed down) sees only the people there, can bring in
    others by email address, gives only roles whose permissions they hold
    there, and changes an account only when all its assignments are inside their area. Editing roles needs it on the top location.
-3. **Several supplying locations** (priority order built): a business ticks which locations supply online orders. An order is allocated when
-   placed and may be split into shipments. The rule is replaceable, with two to be built in: priority order (fewest locations, highest ranked
-   first), which is built, and staff decide, which is not yet (nor is moving an order's stock to another location).
+3. **Several supplying locations** (built): a business ticks which locations supply online orders. An order is allocated when placed and may be
+   split into shipments. The rule is replaceable, with two built in: priority order (fewest locations, highest ranked first) and staff decide,
+   which sets stock aside by priority and waits for staff to confirm or move it. Unsent stock can be moved under either.
 4. **Orders follow the stock:** someone with an orders role at a location sees the orders it supplies and ships only its items. Refunding and
    cancelling a whole order need the role on the top location.
 5. **Nearest to the customer:** a third rule, using location postcodes and a replaceable postcode lookup (postcodes.io first, UK only).

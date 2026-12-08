@@ -1856,6 +1856,9 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AwaitingAllocation")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("CreatedUtc")
                         .HasColumnType("timestamp with time zone");
 

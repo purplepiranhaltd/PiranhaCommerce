@@ -189,8 +189,8 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
 
         var orders = api.MapGroup("/orders").WithTags("Orders").RequirePermission(Permissions.OrdersView);
 
-        orders.MapGet("/", async (int? page, int? pageSize, OrderStage? stage, string? search, IOrderService svc, CancellationToken ct) =>
-            Results.Ok(await svc.ListAsync(page, pageSize, stage, search, ct)));
+        orders.MapGet("/", async (int? page, int? pageSize, OrderStage? stage, string? search, bool? awaitingAllocation, IOrderService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListAsync(page, pageSize, stage, search, ct, awaitingAllocation ?? false)));
 
         orders.MapGet("/{id:guid}", async (Guid id, IOrderService svc, CancellationToken ct) =>
             await svc.GetAsync(id, ct) is { } o ? Results.Ok(o) : Results.NotFound());
@@ -268,6 +268,13 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
 
         orders.MapGet("/{id:guid}/allocations", async (Guid id, IFulfilmentService svc, CancellationToken ct) =>
             await svc.ListAllocationsAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound());
+
+        orders.MapGet("/{id:guid}/allocations/choices", async (Guid id, IFulfilmentService svc, CancellationToken ct) =>
+            await svc.GetAllocationChoicesAsync(id, ct) is { } c ? Results.Ok(c) : Results.NotFound());
+
+        orders.MapPut("/{id:guid}/allocations", async (Guid id, AllocationDecisionInput input, IFulfilmentService svc, HttpContext http, CancellationToken ct) =>
+                await svc.DecideAllocationAsync(id, input, http.User.FindFirst("email")?.Value, ct) is { } c ? Results.Ok(c) : Results.NotFound())
+            .RequirePermission(Permissions.OrdersFulfil);
 
         orders.MapGet("/{id:guid}/shipments", async (Guid id, IFulfilmentService svc, CancellationToken ct) =>
             await svc.ListShipmentsAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound());

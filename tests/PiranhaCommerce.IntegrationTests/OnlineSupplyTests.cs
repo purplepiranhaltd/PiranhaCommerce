@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Core.Identity;
+using PiranhaCommerce.Core.Paging;
 using PiranhaCommerce.Core.Validation;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Data;
@@ -30,7 +31,18 @@ public class OnlineSupplyTests(PiranhaCommerceFactory factory) : IClassFixture<P
         s.CreateAsync(new StockLocationInput { Code = "S" + Tag(), Name = "Place " + Tag() }))).Id;
 
     private Task<OnlineSupplyDto> SupplyAsync(params Guid[] locations) =>
-        WithAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.SaveAsync(new OnlineSupplyInput(locations)));
+        WithAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.SaveAsync(new OnlineSupplyInput(locations, PriorityAllocationRule.RuleKey)));
+
+    private Task<OnlineSupplyDto> StaffDecideAsync(params Guid[] locations) =>
+        WithAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.SaveAsync(new OnlineSupplyInput(locations, StaffDecideAllocationRule.RuleKey)));
+
+    private static Task<HttpResponseMessage> DecideAsync(HttpClient c, OrderDto o, params (Guid Location, int Quantity)[] shares) =>
+        c.PutAsJsonAsync($"/api/v1/orders/{o.Id}/allocations", new AllocationDecisionInput
+        {
+            Shares = shares.Length == 0 ? null : shares.Select(s => new AllocationShareInput { OrderLineId = o.Lines[0].Id, LocationId = s.Location, Quantity = s.Quantity }).ToList(),
+        }, Json);
+
+    private static async Task<AllocationChoicesDto> ChoicesAsync(HttpClient c, OrderDto o) => await Read<AllocationChoicesDto>(await c.GetAsync($"/api/v1/orders/{o.Id}/allocations/choices"));
 
     private async Task<ProductDto> ProductAsync(HttpClient c, params (Guid Location, int Quantity)[] stock)
     {
@@ -301,6 +313,78 @@ public class OnlineSupplyTests(PiranhaCommerceFactory factory) : IClassFixture<P
         }));
         Assert.Contains("waiting to be sent", string.Join(" ", error.Errors.SelectMany(e => e.Value)));
     }
+
+    // ---- staff deciding, and moving ------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Under_staff_decide_stock_is_set_aside_but_nothing_is_sent_until_it_is_confirmed()
+    {
+        var staff = await factory.CreateAuthenticatedApiClientAsync();
+        var (first, second) = (await PlaceAsync(), await PlaceAsync());
+        await StaffDecideAsync(first, second);
+        var apple = await ProductAsync(staff, (first, 5), (second, 5));
+        var order = await OrderAsync(staff, (apple, 2));
+        Assert.Equal(3, await StockAsync(staff, apple, first));
+        Assert.Equal(HttpStatusCode.OK, (await StageAsync(staff, order, OrderStage.Processing)).StatusCode);
+
+        Assert.True((await ChoicesAsync(staff, order)).AwaitingDecision);
+        Assert.DoesNotContain(OrderStage.Completed, (await GetAsync(staff, order)).NextStages);
+        Assert.Equal(HttpStatusCode.Conflict, (await ShipAsync(staff, order, new ShipmentInput())).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await StageAsync(staff, order, OrderStage.Completed)).StatusCode);
+        var listed = await WithAsync<IOrderService, bool>(async s => (await s.ListAsync(1, 100, null, order.Email)).Items.Single().AwaitingAllocation);
+        Assert.True(listed);
+        var waiting = await Read<PagedResult<OrderSummaryDto>>(await staff.GetAsync("/api/v1/orders?awaitingAllocation=true&pageSize=100"));
+        Assert.Contains(waiting.Items, o => o.Id == order.Id);
+        Assert.All(waiting.Items, o => Assert.True(o.AwaitingAllocation));
+
+        Assert.Equal(HttpStatusCode.OK, (await DecideAsync(staff, order)).StatusCode);
+
+        Assert.False((await ChoicesAsync(staff, order)).AwaitingDecision);
+        Assert.Equal(3, await StockAsync(staff, apple, first));
+        Assert.Equal(HttpStatusCode.Created, (await ShipAsync(staff, order, new ShipmentInput())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Moving_puts_stock_back_on_one_shelf_and_takes_it_off_the_other()
+    {
+        var staff = await factory.CreateAuthenticatedApiClientAsync();
+        var (first, second, other) = (await PlaceAsync(), await PlaceAsync(), await PlaceAsync());
+        await StaffDecideAsync(first, second);
+        var apple = await ProductAsync(staff, (first, 3), (second, 2), (other, 9));
+        var order = await OrderAsync(staff, (apple, 3));
+
+        Assert.Equal(HttpStatusCode.Conflict, (await DecideAsync(staff, order, (second, 3))).StatusCode); // only two there
+        Assert.Equal(HttpStatusCode.Conflict, (await DecideAsync(staff, order, (first, 1), (second, 1))).StatusCode); // does not add up
+        Assert.Equal(HttpStatusCode.BadRequest, (await DecideAsync(staff, order, (other, 3))).StatusCode); // does not supply online orders
+        Assert.True((await ChoicesAsync(staff, order)).AwaitingDecision);
+        Assert.Equal((0m, 2m), (await StockAsync(staff, apple, first), await StockAsync(staff, apple, second)));
+
+        Assert.Equal(HttpStatusCode.OK, (await DecideAsync(staff, order, (first, 1), (second, 2))).StatusCode);
+
+        Assert.Equal((2m, 0m), (await StockAsync(staff, apple, first), await StockAsync(staff, apple, second)));
+        Assert.Equal(new() { [first] = 1, [second] = 2 }, PerPlace(await AllocationsAsync(staff, order)));
+        Assert.Equal(HttpStatusCode.OK, (await StageAsync(staff, order, OrderStage.Cancelled)).StatusCode);
+        Assert.Equal((3m, 2m), (await StockAsync(staff, apple, first), await StockAsync(staff, apple, second)));
+        Assert.Equal(HttpStatusCode.Conflict, (await DecideAsync(staff, order)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_what_has_not_been_sent_can_be_moved()
+    {
+        var (staff, first, second, apple, order) = await SplitOrderAsync(); // three from the first, two from the second
+        Assert.Equal(HttpStatusCode.Created, (await ShipAsync(staff, order, new ShipmentInput { LocationId = second })).StatusCode);
+        await ProductStockAsync(staff, apple, second, 3);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await DecideAsync(staff, order, (second, 5))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await DecideAsync(staff, order, (second, 3))).StatusCode);
+
+        var rows = await AllocationsAsync(staff, order);
+        Assert.Equal((second, 5, 2), (Assert.Single(rows).LocationId, rows[0].Quantity, rows[0].QuantityShipped));
+        Assert.Equal((3m, 0m), (await StockAsync(staff, apple, first), await StockAsync(staff, apple, second)));
+    }
+
+    private static async Task ProductStockAsync(HttpClient c, ProductDto p, Guid location, int add) =>
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/v1/products/{p.Id}/stock/adjustments", new StockAdjustmentInput { Delta = add, Reason = "Delivery", LocationId = location })).StatusCode);
 
     // ---- the shop and the settings -------------------------------------------------------------------------------------------
 
