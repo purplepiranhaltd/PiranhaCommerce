@@ -17,12 +17,10 @@ internal sealed class ImportExportEndpoints : IApiEndpointContributor
             Results.Stream(async stream => await svc.ExportProductsAsync(stream, search), "text/csv; charset=utf-8", $"products-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv"));
 
         // multipart/form-data with a file. dryRun=true only checks. skipInvalid=true saves the good rows even if others are bad.
-        g.MapPost("/import", async (IFormFile file, bool? dryRun, bool? skipInvalid, HttpContext http, ICatalogTransferService svc, IStaffLocationService staff, CancellationToken ct) =>
+        g.MapPost("/import", async (IFormFile file, bool? dryRun, bool? skipInvalid, HttpContext http, ICatalogTransferService svc, CancellationToken ct) =>
             {
-                var actor = http.User.ForStaff();
-                var canAdjust = await staff.CanActAtAsync(actor.UserId, StockLocations.DefaultId, ct);
                 await using var stream = file.OpenReadStream();
-                return Results.Ok(await svc.ImportProductsAsync(stream, new ProductImportRequest(dryRun ?? false, skipInvalid ?? false, actor.Name, canAdjust), ct));
+                return Results.Ok(await svc.ImportProductsAsync(stream, new ProductImportRequest(dryRun ?? false, skipInvalid ?? false, http.User.ForStaff().Name), ct));
             })
             .DisableAntiforgery().RequirePermission(Permissions.CatalogEdit);
     }

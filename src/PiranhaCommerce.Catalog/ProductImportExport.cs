@@ -46,7 +46,7 @@ public interface IProductImportExtension
 /// <param name="DryRun">Only check: nothing is saved, whatever the result.</param>
 /// <param name="SkipInvalid">Save the rows that are fine even when others are not. Otherwise one bad row means nothing is saved.</param>
 /// <param name="Actor">Recorded on stock movements.</param>
-/// <param name="CanAdjustStock">False when the caller may not change stock at the default location (a user limited to other locations).</param>
+/// <param name="CanAdjustStock">False to refuse a stock column. It is also refused when the member of staff calling may not adjust stock at the default location.</param>
 public sealed record ProductImportRequest(bool DryRun = false, bool SkipInvalid = false, string? Actor = null, bool CanAdjustStock = true);
 
 /// <param name="Row">The row as a spreadsheet numbers it: the header is row 1, so the first product is row 2.</param>
@@ -82,7 +82,9 @@ internal sealed class CatalogTransferService(
     IStockService stock,
     IEnumerable<IProductImportExtension> extensions,
     IOptions<CatalogImportOptions> options,
-    ILogger<CatalogTransferService> logger) : ICatalogTransferService
+    ILogger<CatalogTransferService> logger,
+    PiranhaCommerce.Core.Identity.StaffCaller caller,
+    PiranhaCommerce.Core.Identity.StaffPermissionService permissions) : ICatalogTransferService
 {
     private const string Clear = "[clear]";
 
@@ -249,8 +251,10 @@ internal sealed class CatalogTransferService(
         if (dup is not null) throw new PiranhaCommerceValidationException("file", $"The column {dup.Key} appears twice.");
         if (!header.Contains("sku") && !header.Contains("id")) throw new PiranhaCommerceValidationException("file", "The file needs an sku column (or an id column) to say which product each row is.");
         if (table.Count - 1 > opts.MaxRows) throw new PiranhaCommerceValidationException("file", $"A file can have at most {opts.MaxRows} rows.");
-        if (request.CanAdjustStock == false && header.Contains("stock"))
-            throw new PiranhaCommerceForbiddenException("You are not assigned to the default stock location, so you cannot change stock by import. Remove the stock column.");
+        var mayAdjust = request.CanAdjustStock && (caller.UserId is not { } who
+            || (await permissions.ForUserAsync(who, ct)).HasAt(PiranhaCommerce.Core.Identity.Permissions.StockAdjust, StockLocations.DefaultId));
+        if (!mayAdjust && header.Contains("stock"))
+            throw new PiranhaCommerceForbiddenException("You cannot adjust stock at the default location, so you cannot import a stock column. Remove it and try again.");
 
         var rows = new List<ImportRow>();
         for (var i = 1; i < table.Count; i++)

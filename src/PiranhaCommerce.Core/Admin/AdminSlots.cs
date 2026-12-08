@@ -14,6 +14,9 @@ public static class AdminSlots
 
     /// <summary>Panels on the edit page of an existing customer. Supplies parameter <c>Guid CustomerId</c>.</summary>
     public const string CustomerEditPanels = "customer.edit.panels";
+
+    /// <summary>Panels on the edit page of an existing member of staff. Supplies parameter <c>Guid UserId</c>.</summary>
+    public const string StaffPersonPanels = "staff.person.panels";
 }
 
 /// <summary>Puts a component (a Razor component type) into a slot. Components receive the slot's parameters.</summary>

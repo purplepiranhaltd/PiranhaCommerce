@@ -233,6 +233,22 @@ internal sealed class CatalogModelContributor : IModelContributor
             e.HasOne<StockLocation>().WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        b.Entity<StaffAssignment>(e =>
+        {
+            e.ToTable("StaffAssignment", Schema);
+            e.HasKey(x => new { x.UserId, x.LocationId, x.RoleId });
+            e.HasOne<PiranhaCommerce.Core.Identity.PiranhaCommerceUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<StockLocation>().WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PiranhaCommerce.Core.Identity.PiranhaCommerceRole>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<StaffLocationLimit>(e =>
+        {
+            e.ToTable("StaffLocationLimit", Schema);
+            e.HasKey(x => x.UserId);
+            e.HasOne<PiranhaCommerce.Core.Identity.PiranhaCommerceUser>().WithOne().HasForeignKey<StaffLocationLimit>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         b.Entity<StockMovement>(e =>
         {
             e.ToTable("StockMovement", Schema);

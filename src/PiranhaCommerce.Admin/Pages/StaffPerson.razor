@@ -62,6 +62,11 @@ else
         <p><button @onclick="SaveAsync" disabled="@_busy">@(IsNew ? "Add person" : "Save")</button></p>
     </div>
 
+    @if (Id is { } userId)
+    {
+        <AdminSlot Name="@PiranhaCommerce.Core.Admin.AdminSlots.StaffPersonPanels" Parameters="@(new Dictionary<string, object?> { ["UserId"] = userId })" />
+    }
+
     @if (!IsNew)
     {
         <div class="pc-card">

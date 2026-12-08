@@ -1,0 +1,124 @@
+@* Panel for AdminSlots.StaffPersonPanels. Where a person's roles apply; saves independently of the person form. *@
+@using PiranhaCommerce.Core.Identity
+@inject AdminScopeRunner Scope
+@inject StaffPermissionService Permissions
+
+<div class="pc-card">
+    <h2 style="margin-top:0">Locations</h2>
+    @if (_error is not null) { <p class="pc-error" role="alert">@_error</p> }
+    @if (_message is not null) { <p role="status">@_message</p> }
+
+    @if (_loading)
+    {
+        <p class="pc-muted">Loading...</p>
+    }
+    else if (_administrator)
+    {
+        <p>Administrators can do everything at every location.</p>
+    }
+    else
+    {
+        <label><input type="checkbox" @bind="_everywhere" /> The stock permissions in their roles apply at every location</label>
+        <p class="pc-muted">
+            Below you can also give a role at one location. For now only a role's stock permissions count there; everything else in it
+            comes from the roles above.
+        </p>
+
+        @foreach (var row in _rows)
+        {
+            <fieldset @key="row">
+                <legend>At a location</legend>
+                <label>Location
+                    <select @bind="row.LocationId">
+                        @foreach (var (l, depth) in StockLocationTree.Flatten(_locations))
+                        {
+                            <option value="@l.Id">@(new string(' ', depth * 3))@l.Name (@l.Code)</option>
+                        }
+                    </select>
+                </label>
+                @foreach (var name in _roles.Union(row.Roles))
+                {
+                    <label style="display:block">
+                        <input type="checkbox" checked="@row.Roles.Contains(name)" @onchange="e => Tick(row, name, (bool)e.Value!)" /> @name
+                    </label>
+                }
+                <label style="display:block;margin-top:.5rem"><input type="checkbox" @bind="row.PassDown" /> And every location inside it</label>
+                <button class="secondary" @onclick="() => _rows.Remove(row)">Remove</button>
+            </fieldset>
+        }
+
+        @if (_roles.Count == 0)
+        {
+            <p class="pc-muted">No role includes stock permissions yet. Add one under Staff, then Roles.</p>
+        }
+        <p style="display:flex;gap:.75rem;flex-wrap:wrap">
+            <button class="secondary" @onclick="Add">Add a location</button>
+            <button @onclick="SaveAsync" disabled="@_busy">Save locations</button>
+        </p>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid UserId { get; set; }
+
+    private sealed class Row
+    {
+        public Guid LocationId { get; set; } = StockLocations.DefaultId;
+        public HashSet<string> Roles { get; } = [];
+        public bool PassDown { get; set; }
+    }
+
+    private List<StockLocationDto> _locations = [];
+    private List<string> _roles = [];
+    private readonly List<Row> _rows = [];
+    private bool _everywhere = true, _administrator, _loading = true, _busy;
+    private string? _error, _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _administrator = (await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.GetStaffAsync(UserId)))?.IsAdministrator == true;
+            _locations = (await Scope.RunAsync<IStockLocationService, IReadOnlyList<StockLocationDto>>(s => s.ListAsync())).ToList();
+            // Only roles that would do something at a location are offered.
+            _roles = (await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffRoleDto>>(s => s.ListRolesAsync()))
+                .Where(r => !r.IsAdministrator && Permissions.Catalog.Expand(r.Permissions).Any(k => Permissions.Catalog.Find(k)!.PerLocation))
+                .Select(r => r.Name).ToList();
+            if (await Scope.RunAsync<IStaffLocationService, StaffAssignmentsDto?>(s => s.GetAssignmentsAsync(UserId)) is { } current) Show(current);
+        }
+        catch (Exception ex) { _error = "Could not load their locations: " + ex.Message; }
+        _loading = false;
+    }
+
+    private void Show(StaffAssignmentsDto current)
+    {
+        _everywhere = current.BusinessRolesEverywhere;
+        _rows.Clear();
+        foreach (var a in current.Assignments)
+        {
+            var row = new Row { LocationId = a.LocationId, PassDown = a.PassDown };
+            row.Roles.UnionWith(a.Roles);
+            _rows.Add(row);
+        }
+    }
+
+    private void Add() => _rows.Add(new Row());
+
+    private static void Tick(Row row, string role, bool on) { if (on) row.Roles.Add(role); else row.Roles.Remove(role); }
+
+    private async Task SaveAsync()
+    {
+        _error = _message = null;
+        _busy = true;
+        try
+        {
+            var input = new StaffAssignmentsDto(_everywhere, _rows.Select(r => new StaffAssignmentDto(r.LocationId, r.Roles.ToList(), r.PassDown)).ToList());
+            if (await Scope.RunAsync<IStaffLocationService, StaffAssignmentsDto?>(s => s.SetAssignmentsAsync(UserId, input)) is { } saved) Show(saved);
+            _message = "Saved.";
+        }
+        catch (PiranhaCommerceValidationException ex) { _error = string.Join(" ", ex.Errors.SelectMany(e => e.Value)); }
+        catch (Exception ex) when (ex is PiranhaCommerceForbiddenException or PiranhaCommerceConflictException) { _error = ex.Message; }
+        catch (Exception) { _error = "Something went wrong. Try again."; }
+        finally { _busy = false; }
+    }
+}

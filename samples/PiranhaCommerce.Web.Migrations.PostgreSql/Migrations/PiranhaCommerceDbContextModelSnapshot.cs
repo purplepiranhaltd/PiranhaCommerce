@@ -631,6 +631,29 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.ToTable("SpecValue", "catalog");
                 });
 
+            modelBuilder.Entity("PiranhaCommerce.Catalog.StaffAssignment", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("PassDown")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("UserId", "LocationId", "RoleId");
+
+                    b.HasIndex("LocationId");
+
+                    b.HasIndex("RoleId");
+
+                    b.ToTable("StaffAssignment", "catalog");
+                });
+
             modelBuilder.Entity("PiranhaCommerce.Catalog.StaffLocation", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -644,6 +667,16 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.HasIndex("LocationId");
 
                     b.ToTable("StaffLocation", "catalog");
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Catalog.StaffLocationLimit", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("StaffLocationLimit", "catalog");
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Catalog.StockLevel", b =>
@@ -3550,6 +3583,27 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PiranhaCommerce.Catalog.StaffAssignment", b =>
+                {
+                    b.HasOne("PiranhaCommerce.Catalog.StockLocation", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PiranhaCommerce.Core.Identity.PiranhaCommerceRole", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PiranhaCommerce.Core.Identity.PiranhaCommerceUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PiranhaCommerce.Catalog.StaffLocation", b =>
                 {
                     b.HasOne("PiranhaCommerce.Catalog.StockLocation", null)
@@ -3561,6 +3615,15 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.HasOne("PiranhaCommerce.Core.Identity.PiranhaCommerceUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Catalog.StaffLocationLimit", b =>
+                {
+                    b.HasOne("PiranhaCommerce.Core.Identity.PiranhaCommerceUser", null)
+                        .WithOne()
+                        .HasForeignKey("PiranhaCommerce.Catalog.StaffLocationLimit", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

@@ -53,14 +53,14 @@ internal sealed class StockTransferApiEndpoints : IApiEndpointContributor
         api.MapGet("/stock/in-transit", async (IStockTransferService svc, CancellationToken ct) => Results.Ok(await svc.ListInTransitAsync(ct)))
             .WithTags("Stock transfers").RequirePermission(Permissions.CatalogView);
 
-        // Which locations a staff user is limited to. No rows for a user means they can act anywhere.
+        // Where a staff user's roles apply. /locations is the older, simpler form of /assignments.
         var staff = api.MapGroup("/staff").WithTags("Staff locations").RequirePermission(Permissions.StaffManage);
         staff.MapGet("/locations", async (IStaffLocationService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
-        staff.MapPut("/{userId:guid}/locations", async (Guid userId, StaffLocationsInput input, IStaffLocationService svc, ClaimsPrincipal user, StaffPermissionService permissions, StaffCaller caller, CancellationToken ct) =>
-        {
-            caller.UserId = StaffPermissionService.UserId(user);
-            caller.IsAdministrator = (await permissions.GetAsync(user, ct)).IsAdministrator;
-            return await svc.SetAsync(userId, input.LocationIds, ct) is { } u ? Results.Ok(u) : Results.NotFound();
-        });
+        staff.MapPut("/{userId:guid}/locations", async (Guid userId, StaffLocationsInput input, IStaffLocationService svc, CancellationToken ct) =>
+            await svc.SetAsync(userId, input.LocationIds, ct) is { } u ? Results.Ok(u) : Results.NotFound());
+        staff.MapGet("/{userId:guid}/assignments", async (Guid userId, IStaffLocationService svc, CancellationToken ct) =>
+            await svc.GetAssignmentsAsync(userId, ct) is { } a ? Results.Ok(a) : Results.NotFound());
+        staff.MapPut("/{userId:guid}/assignments", async (Guid userId, StaffAssignmentsDto input, IStaffLocationService svc, CancellationToken ct) =>
+            await svc.SetAssignmentsAsync(userId, input, ct) is { } a ? Results.Ok(a) : Results.NotFound());
     }
 }

@@ -11,11 +11,25 @@ This guide covers who on your team can do what. Every member of staff has one or
 - **Administrator** is built in. It can do everything, including anything a package adds later, and it cannot be edited or deleted.
 - **Everything else is a role you make.** Open **Staff > Roles** in the admin, choose **New role**, name it and tick what it may do. **Add suggested roles** shows four starting points (Fulfilment, Catalogue editor, Customer service and Viewer) and what each may do, and adds the ones you do not have once you confirm. Add people with **New person** on **Staff > People**, and change someone's email address, name, roles or whether they are active with the edit button beside them. The email address is what they sign in with. If you change the address of the account named in `PiranhaCommerce:SeedAdmin`, change the setting too, or an administrator is created again under the old address at the next start.
 - **No role means nothing.** Someone with no role can sign in but sees no menu and every page says they are not allowed. This is deliberate: new staff start with nothing.
-- **A role with people in it cannot be deleted.** Move them first.
+- **A role with people in it cannot be deleted**, whether they hold it for the whole business or at a location. Move them first.
 - **There is always an administrator.** The last active administrator cannot be switched off, removed or demoted. Nobody can switch their own account off, or change their own roles in a way that stops them managing staff: another person who manages staff has to do it.
-- **Only an administrator touches administrators.** Managing staff does not let someone give or take away the Administrator role, change an administrator's details, password, two-factor or locations, or make, change or revoke an API key that holds the role.
+- **Only an administrator touches administrators.** Managing staff does not let someone give or take away the Administrator role, change an administrator's details, password or two-factor, or make, change or revoke an API key that holds the role.
 
 Changes take effect within seconds, without the person signing in again, because permissions are looked up from the database on each request and never stored in the sign-in token. Switching someone off cuts them off at once.
+
+## Roles at a location
+
+The roles chosen for a person are for the **whole business**. Where you have more than one [location](catalogue.md#locations), open the person on **Staff > People** to say where their stock work applies.
+
+- **The stock permissions in their roles apply at every location** is ticked to begin with. Untick it for someone who should only work with stock at the places you list. Everything else in their roles still applies.
+- **Add a location** gives a role at one place, optionally **and every location inside it**: a regional manager gets their region and passes it down to its stores; a shop assistant gets just their shop. Someone can have several.
+- A role given at a location counts there **only for its per-location permissions**, `stock.adjust` and `stock.transfer`, and for what those include (seeing the catalogue). Any other permission in the same role does nothing unless the person also holds the role for the whole business.
+- The menu and pages show what a person can do somewhere. Whether they can do it at a particular place is checked when they try, in the admin, the API and imports alike.
+- An import's stock column writes to the top location, so it needs `stock.adjust` there.
+- **Administrators** can always do everything everywhere, and cannot be limited.
+- Managing staff is not yet limited by location: whoever holds `staff.manage` for the whole business manages everyone (apart from administrators, as above). A role given at a location does not grant it.
+
+On the API, `GET` and `PUT /staff/{userId}/assignments` read and replace this: `{ "businessRolesEverywhere": false, "assignments": [{ "locationId": "...", "roles": ["Stock clerk"], "passDown": true }] }`. The older `PUT /staff/{userId}/locations` with `{ "locationIds": [...] }` still works: it limits the person to those places, where their whole-business roles apply, and replaces anything set the new way. Limits set that way before upgrading carry on unchanged, with one exception: an **administrator** who was limited to locations no longer is. To keep them limited, give them another role instead of Administrator.
 
 ## The permissions
 
@@ -24,8 +38,8 @@ Changes take effect within seconds, without the person signing in again, because
 | `catalog.view` | See products, categories, brands, stock, discounts, sales and promotions. |
 | `catalog.edit` | Change products, categories, brands, tags, specifications, images, variants and imports. |
 | `prices.manage` | Change prices, price breaks, group prices, discounts, sales and promotions. |
-| `stock.adjust` | Adjust stock and manage stock locations. |
-| `stock.transfer` | Send, receive and cancel stock transfers. |
+| `stock.adjust` | Adjust stock and manage stock locations. Per location. |
+| `stock.transfer` | Send, receive and cancel stock transfers. Per location. |
 | `orders.view` | See orders, vouchers, disputes, return requests and unreconciled payments. |
 | `orders.create` | Place an order on a customer's behalf. |
 | `orders.fulfil` | Move an order through its stages, ship it, record a payment or a return, and decide return requests. |
@@ -38,7 +52,7 @@ Changes take effect within seconds, without the person signing in again, because
 | `reports.view` | Reports. |
 | `audit.view` | The audit log. It is separate because it shows who did what. |
 | `webhooks.manage` | Webhook endpoints and deliveries. |
-| `staff.manage` | The staff page, roles, and which stock locations each person works at. |
+| `staff.manage` | The staff page, roles, and where each person's roles apply. |
 
 Some permissions include another, so you do not need to tick both: editing the catalogue, adjusting or transferring stock, and managing prices all include seeing the catalogue; creating, fulfilling or refunding orders and managing vouchers include seeing orders; managing customers and moderating reviews include seeing customers.
 
@@ -99,8 +113,10 @@ public sealed class WarrantyPermissions : IPermissionContributor
 - **Buttons:** wrap an action in `<Can Permission="warranty.edit">...</Can>` (from `PiranhaCommerce.Admin.Components`) to hide it from people who could not use it. The built-in pages do this for every action that changes something: add, edit, delete and save on each list and panel, order actions, refunds, stock, vouchers, reviews, shipping, tax, email templates and webhooks. Buttons that only look (search, paging, history, downloads) stay visible.
 - **Service methods:** mark each method that changes something with `[RequiresPermission("warranty.edit")]` on the interface. The admin refuses the call for anyone without it, whichever page made it. Methods that only read need no mark.
 
+A permission about doing something at a place sets `PerLocation: true`, so that a role given at one location grants it only there. The code that does the work must then ask `StaffAccess.HasAt(key, locationId)`: the checks on endpoints, pages and services only know that the person holds it somewhere.
+
 The built-in permission keys are constants on `Permissions`, and the matching policy names are constants on `PermissionPolicies`.
 
 ## The audit trail
 
-When the audit package is installed, creating, changing or deleting a role, giving someone a role and switching someone on or off are all recorded, with who did it.
+When the audit package is installed, creating, changing or deleting a role, giving someone a role, here or at a location, and switching someone on or off are all recorded, with who did it.

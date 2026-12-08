@@ -46,7 +46,7 @@ public interface IStockService
     Task<IReadOnlyList<NegativeStockDto>> ListNegativeAsync(CancellationToken ct = default);
 }
 
-internal sealed class StockService(PiranhaCommerceDbContext db) : IStockService
+internal sealed class StockService(PiranhaCommerceDbContext db, StaffCaller caller, StaffPermissionService permissions) : IStockService
 {
     public async Task<StockLevelDto?> GetLevelAsync(Guid productId, CancellationToken ct = default)
     {
@@ -82,6 +82,9 @@ internal sealed class StockService(PiranhaCommerceDbContext db) : IStockService
         if (!await db.Set<Product>().AnyAsync(p => p.Id == productId, ct)) return null;
 
         var locationId = input.LocationId ?? StockLocations.DefaultId;
+        // Checked here, so the admin, the API and an import all get the same answer. No caller means the shop itself, such as sample data.
+        if (caller.UserId is { } who && !(await permissions.ForUserAsync(who, ct)).HasAt(Permissions.StockAdjust, locationId))
+            throw new PiranhaCommerceForbiddenException("You are not assigned to that location, so you cannot adjust its stock.");
         var location = await db.Set<StockLocation>().AsNoTracking().Where(l => l.Id == locationId).Select(l => new { l.Active, l.HoldsStock }).FirstOrDefaultAsync(ct);
         if (location is null)
             throw new PiranhaCommerceValidationException(nameof(StockAdjustmentInput.LocationId), "That stock location does not exist.");

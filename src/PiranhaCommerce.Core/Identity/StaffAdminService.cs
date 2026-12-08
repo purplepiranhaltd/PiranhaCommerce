@@ -184,6 +184,8 @@ internal sealed class StaffAdminService(
         var members = await users.GetUsersInRoleAsync(name);
         if (members.Count > 0)
             throw new PiranhaCommerceConflictException($"{members.Count} {(members.Count == 1 ? "person is" : "people are")} in \"{name}\". Move them to another role first.");
+        if (services.GetService<IStaffLocationGrants>() is { } locations && await locations.CountRoleHoldersAsync(role.Id, ct) is var placed and > 0)
+            throw new PiranhaCommerceConflictException($"{placed} {(placed == 1 ? "person has" : "people have")} \"{name}\" at a location. Remove it there first.");
         var held = (await roles.GetClaimsAsync(role)).Where(c => c.Type == StaffPermissionService.ClaimType).Select(c => c.Value).ToList();
         Check(await roles.DeleteAsync(role));
         permissions.Invalidate();

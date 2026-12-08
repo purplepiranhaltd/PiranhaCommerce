@@ -116,7 +116,7 @@ Locations form a **tree** with the default one at the top (admin: Catalog > Loca
 - Online orders take stock from `PiranhaCommerce:Ecommerce:StockLocationId` (the top location when empty), so that one must stay active and hold stock. To stop the top location holding stock, point the setting at another first.
 - The stock column of an import and export is the top location's, so remove it if that location holds no stock.
 
-Grouping does not yet change who may do what: staff limits (below) name each location itself.
+A role can be given at one location, and passed down to those inside it: see [Roles at a location](staff.md#roles-at-a-location). Adding or changing locations needs `stock.adjust` at every location.
 
 ### Low stock alerts
 
@@ -146,7 +146,7 @@ Every step is a ledger movement ("Transfer sent", "Transfer received", "Transfer
 
 ### Limiting staff to locations
 
-`GET /staff/locations` and `PUT /staff/{userId}/locations` with `{ "locationIds": [...] }` (admin: Catalog > Staff locations) limit a staff user to certain locations. They can then send, receive, cancel and manually adjust stock only at those; other attempts get `403`. A user with no locations ticked is not limited. The location is named on each action, so there is no choose-a-location step at sign-in.
+Adjusting stock, and sending, receiving and cancelling transfers, can be limited to certain locations for each person: see [Roles at a location](staff.md#roles-at-a-location). Anything else gets `403`. The location is named on each action, so there is no choose-a-location step at sign-in.
 
 ## Import and export
 

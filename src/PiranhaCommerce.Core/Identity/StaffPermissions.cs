@@ -61,8 +61,24 @@ public sealed class StaffAccess
     /// <summary>Two-factor sign-in is compulsory and this person has not set it up yet: they hold no permission until they do.</summary>
     public bool TwoFactorSetupRequired { get; init; }
 
-    /// <summary>The permissions held through roles, with implied ones added. Empty for an administrator, who holds all of them.</summary>
+    /// <summary>
+    /// The permissions held through roles, with implied ones added. Empty for an administrator, who holds all of them. A per-location
+    /// permission is here when it is held anywhere at all.
+    /// </summary>
     public IReadOnlySet<string> Permissions { get; }
+
+    /// <summary>Per-location permissions held at every location.</summary>
+    public IReadOnlySet<string> Everywhere { get; init; } = new HashSet<string>();
+
+    /// <summary>Per-location permissions held at particular locations.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlySet<string>> AtLocations { get; init; } = new Dictionary<Guid, IReadOnlySet<string>>();
+
+    /// <summary>Whether a per-location permission is held at this location.</summary>
+    public bool HasAt(string key, Guid locationId) =>
+        IsAdministrator || Everywhere.Contains(key) || (AtLocations.TryGetValue(locationId, out var here) && here.Contains(key));
+
+    /// <summary>Whether a per-location permission is held at every location, including any added later.</summary>
+    public bool HasEverywhere(string key) => IsAdministrator || Everywhere.Contains(key);
 
     public bool Has(string key) => key switch
     {
@@ -98,6 +114,12 @@ public sealed class StaffPermissionService(IServiceScopeFactory scopes, Permissi
     public async Task<StaffAccess> GetAsync(ClaimsPrincipal principal, CancellationToken ct = default)
     {
         if (principal.Identity?.IsAuthenticated != true || UserId(principal) is not { } id) return StaffAccess.None;
+        return await ForUserAsync(id, ct);
+    }
+
+    /// <summary>What the person with this id may do, for rules applied where there is an id and no signed-in principal.</summary>
+    public async Task<StaffAccess> ForUserAsync(Guid id, CancellationToken ct = default)
+    {
         if (_cache.TryGetValue(id, out var hit) && DateTimeOffset.UtcNow - hit.At < Lifetime) return hit.Access;
 
         var access = await LoadAsync(id, ct);
@@ -127,12 +149,41 @@ public sealed class StaffPermissionService(IServiceScopeFactory scopes, Permissi
         var names = await users.GetRolesAsync(user);
         if (names.Contains(PiranhaCommerceRoles.Administrator)) return new StaffAccess(true, new HashSet<string>()) { SignedIn = true };
 
-        var keys = new List<string>();
-        foreach (var name in names)
+        var grants = scope.ServiceProvider.GetService<IStaffLocationGrants>() is { } source
+            ? await source.GetAsync(id, names.ToList(), ct)
+            : StaffGrants.Unlimited;
+
+        var held = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal); // by role name, with implied permissions
+        async Task<HashSet<string>> OfAsync(IEnumerable<string> roleNames)
         {
-            if (await roles.FindByNameAsync(name) is not { } role) continue;
-            keys.AddRange((await roles.GetClaimsAsync(role)).Where(c => c.Type == ClaimType).Select(c => c.Value));
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var name in roleNames)
+            {
+                if (!held.TryGetValue(name, out var keys))
+                    held[name] = keys = await roles.FindByNameAsync(name) is { } role
+                        ? catalog.Expand((await roles.GetClaimsAsync(role)).Where(c => c.Type == ClaimType).Select(c => c.Value))
+                        : [];
+                result.UnionWith(keys);
+            }
+            return result;
         }
-        return new StaffAccess(false, catalog.Expand(keys)) { SignedIn = true };
+        bool PerLocation(string key) => catalog.Find(key)?.PerLocation == true;
+
+        var business = await OfAsync(names);
+        var everywhere = (await OfAsync(grants.EverywhereRoles)).Where(PerLocation).ToHashSet(StringComparer.Ordinal);
+        if (grants.BusinessRolesEverywhere) everywhere.UnionWith(business.Where(PerLocation));
+        else business.RemoveWhere(PerLocation);
+
+        var at = new Dictionary<Guid, IReadOnlySet<string>>();
+        foreach (var (location, roleNames) in grants.RolesAt)
+        {
+            var here = (await OfAsync(roleNames)).Where(PerLocation).ToHashSet(StringComparer.Ordinal);
+            if (here.Count > 0) at[location] = here;
+        }
+
+        // A role given at a location grants its per-location permissions there, plus what those imply (so someone who counts stock can open the
+        // product). Anything else in the role counts only when the role is held for the whole business.
+        business.UnionWith(catalog.Expand(everywhere.Concat(at.Values.SelectMany(v => v))));
+        return new StaffAccess(false, business) { SignedIn = true, Everywhere = everywhere, AtLocations = at };
     }
 }

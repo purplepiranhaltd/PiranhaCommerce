@@ -303,11 +303,8 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.OK, transfers.StatusCode);
         Assert.Contains("<h1>Stock transfers</h1>", await transfers.Content.ReadAsStringAsync());
 
-        var staff = await browser.GetAsync("/admin/catalog/staff-locations");
-        Assert.Equal(HttpStatusCode.OK, staff.StatusCode);
-        var staffHtml = await staff.Content.ReadAsStringAsync();
-        Assert.Contains("<h1>Staff locations</h1>", staffHtml);
-        Assert.Contains("admin@piranhacommerce.local", staffHtml);
+        // Staff locations moved to each person's own page.
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/admin/catalog/staff-locations")).StatusCode);
     }
 
     [Fact]

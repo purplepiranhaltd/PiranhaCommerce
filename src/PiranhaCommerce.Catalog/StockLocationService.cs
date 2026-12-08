@@ -14,7 +14,7 @@ public interface IStockLocationService
     /// Adds a location inside another (the root when none is named). A duplicate code (case-insensitive) is a
     /// <see cref="PiranhaCommerceConflictException"/>.
     /// </summary>
-    [RequiresPermission(Permissions.StockAdjust)]
+    [RequiresPermission(Permissions.StockAdjust)] // and held at every location
     Task<StockLocationDto> CreateAsync(StockLocationInput input, CancellationToken ct = default);
 
     /// <summary>
@@ -26,7 +26,8 @@ public interface IStockLocationService
     Task<StockLocationDto?> UpdateAsync(Guid id, StockLocationInput input, CancellationToken ct = default);
 }
 
-internal sealed class StockLocationService(PiranhaCommerceDbContext db, IEnumerable<IStockLocationGuard> guards) : IStockLocationService
+internal sealed class StockLocationService(
+    PiranhaCommerceDbContext db, IEnumerable<IStockLocationGuard> guards, StaffCaller caller, StaffPermissionService permissions) : IStockLocationService
 {
     public async Task<IReadOnlyList<StockLocationDto>> ListAsync(CancellationToken ct = default)
         => (await db.Set<StockLocation>().AsNoTracking().OrderBy(l => l.Code).ToListAsync(ct)).Select(ToDto).ToList();
@@ -36,6 +37,7 @@ internal sealed class StockLocationService(PiranhaCommerceDbContext db, IEnumera
 
     public async Task<StockLocationDto> CreateAsync(StockLocationInput input, CancellationToken ct = default)
     {
+        await EnsureMayChangeTreeAsync(ct);
         ModelValidator.ValidateOrThrow(input);
         var code = input.Code.Trim().ToUpperInvariant();
         if (await db.Set<StockLocation>().AnyAsync(l => l.Code == code, ct))
@@ -55,11 +57,13 @@ internal sealed class StockLocationService(PiranhaCommerceDbContext db, IEnumera
             db.ChangeTracker.Clear(); // lost a race on the unique code
             throw new PiranhaCommerceConflictException($"A stock location with code '{code}' already exists.");
         }
+        permissions.Invalidate(); // a role passed down from above now covers this one too
         return ToDto(entity);
     }
 
     public async Task<StockLocationDto?> UpdateAsync(Guid id, StockLocationInput input, CancellationToken ct = default)
     {
+        await EnsureMayChangeTreeAsync(ct);
         var entity = await db.Set<StockLocation>().FirstOrDefaultAsync(l => l.Id == id, ct);
         if (entity is null) return null;
         ModelValidator.ValidateOrThrow(input);
@@ -100,7 +104,15 @@ internal sealed class StockLocationService(PiranhaCommerceDbContext db, IEnumera
         entity.ParentId = parentId;
         entity.HoldsStock = holdsStock;
         await db.SaveChangesAsync(ct);
+        permissions.Invalidate();
         return ToDto(entity);
+    }
+
+    // Moving a location changes which passed-down roles reach it, so someone limited to part of the business could otherwise help themselves.
+    private async Task EnsureMayChangeTreeAsync(CancellationToken ct)
+    {
+        if (caller.UserId is { } who && !(await permissions.ForUserAsync(who, ct)).HasEverywhere(Permissions.StockAdjust))
+            throw new PiranhaCommerceForbiddenException("Changing the locations needs permission to adjust stock at every location.");
     }
 
     private async Task<StockLocation> ParentAsync(Guid id, CancellationToken ct) =>

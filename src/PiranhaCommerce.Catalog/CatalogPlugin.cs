@@ -26,6 +26,7 @@ public sealed class CatalogPlugin : IPiranhaCommercePlugin
         services.AddScoped<ITagService, TagService>();
         services.AddSingleton<IApiEndpointContributor, TagApiEndpoints>();
         services.AddScoped<IStockService, StockService>();
+        services.AddScoped<PiranhaCommerce.Core.Identity.IStaffLocationGrants, StaffLocationGrants>();
         services.AddScoped<IStockLocationService, StockLocationService>();
         services.AddOptions<StockOptions>().BindConfiguration(StockOptions.SectionName);
         services.AddScoped<IStaffLocationService, StaffLocationService>();

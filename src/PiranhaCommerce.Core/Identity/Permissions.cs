@@ -9,7 +9,11 @@ namespace PiranhaCommerce.Core.Identity;
 /// <param name="Group">The heading the role editor lists it under.</param>
 /// <param name="Description">One sentence saying what it allows.</param>
 /// <param name="Implies">Permissions that come with this one, so a role that can edit can also view.</param>
-public sealed record Permission(string Key, string Title, string Group, string? Description = null, string[]? Implies = null);
+/// <param name="PerLocation">
+/// It is about doing something at a place, so a role given at one location grants it only there. Whatever does the work must ask
+/// <see cref="StaffAccess.HasAt"/>; an endpoint or page check only knows that the person holds it somewhere.
+/// </param>
+public sealed record Permission(string Key, string Title, string Group, string? Description = null, string[]? Implies = null, bool PerLocation = false);
 
 /// <summary>
 /// A package implements this to add its own permissions. Register with <c>services.AddSingleton&lt;IPermissionContributor, T&gt;()</c>;
@@ -60,8 +64,8 @@ internal sealed class BuiltInPermissions : IPermissionContributor
         new(Permissions.CatalogView, "View the catalogue", "Catalogue", "See products, categories, brands, specifications, tags, stock and the catalogue export."),
         new(Permissions.CatalogEdit, "Edit the catalogue", "Catalogue", "Create, change and delete products, categories, brands, pictures and variants, and import products.", [Permissions.CatalogView]),
         new(Permissions.PricesManage, "Manage prices and promotions", "Catalogue", "Change prices, quantity breaks, group prices, sales, promotions and discounts.", [Permissions.CatalogView]),
-        new(Permissions.StockAdjust, "Adjust stock", "Stock", "Add or remove stock, record counts, and manage stock locations.", [Permissions.CatalogView]),
-        new(Permissions.StockTransfer, "Move stock between locations", "Stock", "Raise, send and receive stock transfers.", [Permissions.CatalogView]),
+        new(Permissions.StockAdjust, "Adjust stock", "Stock", "Add or remove stock, record counts, and manage stock locations.", [Permissions.CatalogView], PerLocation: true),
+        new(Permissions.StockTransfer, "Move stock between locations", "Stock", "Raise, send and receive stock transfers.", [Permissions.CatalogView], PerLocation: true),
         new(Permissions.OrdersView, "View orders", "Orders", "See orders, baskets, disputes, return requests and unreconciled payments."),
         new(Permissions.OrdersCreate, "Create orders", "Orders", "Start baskets and place orders for customers, such as phone orders and tills.", [Permissions.OrdersView]),
         new(Permissions.OrdersFulfil, "Fulfil orders", "Orders", "Move orders on, cancel them, ship parcels and handle returns.", [Permissions.OrdersView]),

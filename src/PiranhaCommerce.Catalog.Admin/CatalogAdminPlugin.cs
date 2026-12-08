@@ -37,7 +37,6 @@ internal sealed class CatalogAdminMenu : IAdminMenuContributor
         new("reports.low-stock", "Low stock", "/admin/catalog/low-stock", Order: 31, ParentKey: "reports", RequiredPermission: Permissions.CatalogView),
         new("catalog.stock-locations", "Locations", "/admin/catalog/stock-locations", Order: 14, ParentKey: "catalog", RequiredPermission: Permissions.CatalogView),
         new("catalog.stock-transfers", "Stock transfers", "/admin/catalog/stock-transfers", Order: 15, ParentKey: "catalog", BadgeKey: "stock-transfers", RequiredPermission: Permissions.CatalogView),
-        new("catalog.staff-locations", "Staff locations", "/admin/catalog/staff-locations", Order: 16, ParentKey: "catalog", RequiredPermission: Permissions.StaffManage),
         new("catalog.import-export", "Import and export", "/admin/catalog/import-export", Order: 17, ParentKey: "catalog", RequiredPermission: Permissions.CatalogView),
     ];
 }
@@ -54,6 +53,7 @@ internal sealed class CatalogSlotItems : IAdminSlotContributor
             new(AdminSlots.ProductEditPanels, typeof(ProductTagsPanel), Order: 5),
             new(AdminSlots.ProductEditPanels, typeof(ProductBarcodesPanel), Order: 6),
             new(AdminSlots.ProductEditPanels, typeof(ProductStockPanel), Order: 7),
+            new(AdminSlots.StaffPersonPanels, typeof(StaffLocationsPanel), Order: 1),
         ];
 }
 

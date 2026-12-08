@@ -125,61 +125,6 @@ public sealed record StockTransferDto(
 /// <summary>Stock that has left one location and not yet arrived at another, summed over the transfers still in transit.</summary>
 public sealed record InTransitDto(Guid ProductId, string ProductName, string? Sku, Guid FromLocationId, string FromCode, Guid ToLocationId, string ToCode, decimal Quantity);
 
-public sealed record StaffLocationsDto(Guid UserId, string Email, string? DisplayName, bool Active, IReadOnlyList<Guid> LocationIds);
-
-// ---- Staff location assignment ---------------------------------------------------------------------------------------------
-
-public interface IStaffLocationService
-{
-    /// <summary>Every staff user with the locations they are limited to (an empty list means not limited).</summary>
-    Task<IReadOnlyList<StaffLocationsDto>> ListAsync(CancellationToken ct = default);
-
-    /// <summary>Replaces the locations a user is limited to. An empty list removes the limit. Null when the user does not exist.</summary>
-    [RequiresPermission(Permissions.StaffManage)]
-    Task<StaffLocationsDto?> SetAsync(Guid userId, IReadOnlyList<Guid> locationIds, CancellationToken ct = default);
-
-    /// <summary>True when the user may act at the location: they have no limit, or the location is one of theirs.</summary>
-    Task<bool> CanActAtAsync(Guid? userId, Guid locationId, CancellationToken ct = default);
-}
-
-internal sealed class StaffLocationService(PiranhaCommerceDbContext db, StaffCaller caller, UserManager<PiranhaCommerceUser> accounts) : IStaffLocationService
-{
-    public async Task<IReadOnlyList<StaffLocationsDto>> ListAsync(CancellationToken ct = default)
-    {
-        var users = await db.Set<PiranhaCommerceUser>().AsNoTracking().OrderBy(u => u.Email).Select(u => new { u.Id, u.Email, u.DisplayName, u.Active }).ToListAsync(ct);
-        var rows = await db.Set<StaffLocation>().AsNoTracking().ToListAsync(ct);
-        return users.Select(u => new StaffLocationsDto(u.Id, u.Email ?? "", u.DisplayName, u.Active, rows.Where(r => r.UserId == u.Id).Select(r => r.LocationId).Order().ToList())).ToList();
-    }
-
-    public async Task<StaffLocationsDto?> SetAsync(Guid userId, IReadOnlyList<Guid> locationIds, CancellationToken ct = default)
-    {
-        var user = await db.Set<PiranhaCommerceUser>().AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.Id, u.Email, u.DisplayName, u.Active }).FirstOrDefaultAsync(ct);
-        if (user is null) return null;
-        if (await accounts.FindByIdAsync(userId.ToString()) is { } target) caller.EnsureMayManage(await accounts.IsInRoleAsync(target, PiranhaCommerceRoles.Administrator));
-        var wanted = locationIds.Distinct().ToList();
-        var known = await db.Set<StockLocation>().AsNoTracking().Where(l => wanted.Contains(l.Id)).Select(l => l.Id).ToListAsync(ct);
-        if (known.Count != wanted.Count) throw new PiranhaCommerceValidationException("locationIds", "One of those locations does not exist.");
-
-        var strategy = db.Database.CreateExecutionStrategy();
-        await strategy.ExecuteInTransactionAsync(async token =>
-        {
-            db.ChangeTracker.Clear();
-            await db.Set<StaffLocation>().Where(r => r.UserId == userId).ExecuteDeleteAsync(token);
-            foreach (var id in wanted) db.Add(new StaffLocation { UserId = userId, LocationId = id });
-            await db.SaveChangesAsync(token);
-            return true;
-        }, async token => await db.Set<StaffLocation>().AsNoTracking().CountAsync(r => r.UserId == userId, token) == wanted.Count, ct);
-        return new StaffLocationsDto(user.Id, user.Email ?? "", user.DisplayName, user.Active, wanted.Order().ToList());
-    }
-
-    public async Task<bool> CanActAtAsync(Guid? userId, Guid locationId, CancellationToken ct = default)
-    {
-        if (userId is not { } id) return true;
-        var mine = await db.Set<StaffLocation>().AsNoTracking().Where(r => r.UserId == id).Select(r => r.LocationId).ToListAsync(ct);
-        return mine.Count == 0 || mine.Contains(locationId);
-    }
-}
-
 // ---- Transfers -------------------------------------------------------------------------------------------------------------
 
 public interface IStockTransferService
@@ -267,7 +212,7 @@ internal sealed class StockTransferService(PiranhaCommerceDbContext db, IStockSe
 
     private async Task RequireAtAsync(StockActor actor, Guid locationId, string code, string what, CancellationToken ct)
     {
-        if (!await staff.CanActAtAsync(actor.UserId, locationId, ct))
+        if (!await staff.CanActAtAsync(actor.UserId, locationId, Permissions.StockTransfer, ct))
             throw new PiranhaCommerceForbiddenException($"You are not assigned to {code}, so you cannot {what}.");
     }
 
@@ -400,7 +345,7 @@ internal sealed class StockTransferService(PiranhaCommerceDbContext db, IStockSe
         var locations = await db.Set<StockLocation>().AsNoTracking().Where(l => l.Id == current.FromLocationId || l.Id == current.ToLocationId).ToListAsync(ct);
         var from = locations.First(l => l.Id == current.FromLocationId);
         var to = locations.First(l => l.Id == current.ToLocationId);
-        if (!await staff.CanActAtAsync(actor.UserId, from.Id, ct) && !await staff.CanActAtAsync(actor.UserId, to.Id, ct))
+        if (!await staff.CanActAtAsync(actor.UserId, from.Id, Permissions.StockTransfer, ct) && !await staff.CanActAtAsync(actor.UserId, to.Id, Permissions.StockTransfer, ct))
             throw new PiranhaCommerceForbiddenException($"You are not assigned to {from.Code} or {to.Code}, so you cannot cancel this transfer.");
 
         await stock.EnsureLevelsAsync(current.Lines.Select(l => l.ProductId), from.Id, ct);

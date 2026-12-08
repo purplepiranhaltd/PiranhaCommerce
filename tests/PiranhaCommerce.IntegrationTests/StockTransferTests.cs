@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PiranhaCommerce.Catalog;
+using PiranhaCommerce.Core.Identity;
 using PiranhaCommerce.Core.Paging;
 
 namespace PiranhaCommerce.IntegrationTests;
@@ -20,6 +21,12 @@ public class StockTransferTests(PiranhaCommerceFactory factory) : IClassFixture<
     {
         var (id, email, password) = await factory.CreateAdministratorAsync();
         return new Staff(id, await factory.CreateAuthenticatedApiClientAsync(email, password));
+    }
+
+    private async Task<Staff> NewStockClerk()
+    {
+        var u = await factory.CreateStaffWithRoleAsync(Permissions.StockAdjust, Permissions.StockTransfer);
+        return new Staff(u.UserId, await factory.CreateAuthenticatedApiClientAsync(u.Email, u.Password));
     }
 
     private static async Task<StockLocationDto> NewLocation(HttpClient c) =>
@@ -192,7 +199,7 @@ public class StockTransferTests(PiranhaCommerceFactory factory) : IClassFixture<
     public async Task A_user_limited_to_locations_can_only_send_receive_and_adjust_there()
     {
         var admin = await factory.CreateAuthenticatedApiClientAsync();
-        var sender = await NewAdmin(); var receiver = await NewAdmin();
+        var sender = await NewStockClerk(); var receiver = await NewStockClerk();
         var x = await NewLocation(admin); var y = await NewLocation(admin); var z = await NewLocation(admin);
         var p = await NewProduct(admin, x, 10);
 
@@ -210,7 +217,7 @@ public class StockTransferTests(PiranhaCommerceFactory factory) : IClassFixture<
 
         var sent = await Read<StockTransferDto>(await Send(sender.Client, x, y, (p, 2m)));
         // A user at Z cannot receive at Y, but the user at Y can.
-        var atZ = await NewAdmin();
+        var atZ = await NewStockClerk();
         await admin.PutAsJsonAsync($"/api/v1/staff/{atZ.Id}/locations", new StaffLocationsInput { LocationIds = [z.Id] });
         Assert.Equal(HttpStatusCode.Forbidden, (await atZ.Client.PostAsync($"/api/v1/stock/transfers/{sent.Id}/receive", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await receiver.Client.PostAsync($"/api/v1/stock/transfers/{sent.Id}/receive", null)).StatusCode);
