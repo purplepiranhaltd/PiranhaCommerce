@@ -786,6 +786,8 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
 
                     b.HasIndex("LocationId");
 
+                    b.HasIndex("Reference");
+
                     b.HasIndex("ProductId", "CreatedUtc");
 
                     b.ToTable("StockMovement", "catalog");
@@ -1958,6 +1960,38 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.ToTable("Order", "ecom");
                 });
 
+            modelBuilder.Entity("PiranhaCommerce.Ecommerce.OrderAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("QuantityShipped")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocationId");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("OrderLineId", "LocationId")
+                        .IsUnique();
+
+                    b.ToTable("OrderAllocation", "ecom");
+                });
+
             modelBuilder.Entity("PiranhaCommerce.Ecommerce.OrderCounter", b =>
                 {
                     b.Property<int>("Id")
@@ -2716,6 +2750,9 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
 
@@ -2964,6 +3001,34 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .IsUnique();
 
                     b.ToTable("StockAlertSubscription", "ecom");
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Ecommerce.SupplyLocation", b =>
+                {
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("integer");
+
+                    b.HasKey("LocationId");
+
+                    b.ToTable("SupplyLocation", "ecom");
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Ecommerce.SupplySettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Rule")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SupplySettings", "ecom");
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Ecommerce.TaxClass", b =>
@@ -3993,6 +4058,21 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.Navigation("ShippingAddress");
                 });
 
+            modelBuilder.Entity("PiranhaCommerce.Ecommerce.OrderAllocation", b =>
+                {
+                    b.HasOne("PiranhaCommerce.Catalog.StockLocation", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PiranhaCommerce.Ecommerce.OrderLine", null)
+                        .WithMany()
+                        .HasForeignKey("OrderLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PiranhaCommerce.Ecommerce.OrderDiscount", b =>
                 {
                     b.HasOne("PiranhaCommerce.Ecommerce.Order", null)
@@ -4244,6 +4324,15 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Ecommerce.SupplyLocation", b =>
+                {
+                    b.HasOne("PiranhaCommerce.Catalog.StockLocation", null)
+                        .WithOne()
+                        .HasForeignKey("PiranhaCommerce.Ecommerce.SupplyLocation", "LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

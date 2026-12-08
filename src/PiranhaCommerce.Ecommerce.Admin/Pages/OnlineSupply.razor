@@ -1,0 +1,122 @@
+@page "/admin/orders/supply"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.Access)]
+@inject AdminScopeRunner Scope
+
+<PageTitle>Online supply - PiranhaCommerce</PageTitle>
+<h1>Online supply</h1>
+<p class="pc-muted">
+    Tick the locations that send online orders, with the one you prefer at the top. The shop offers what they hold between them, and each order
+    takes its stock from them when it is placed. Only active locations that hold stock are listed (see Catalog, then Locations).
+</p>
+
+@if (_error is not null)
+{
+    <p class="pc-error" role="alert">@_error</p>
+}
+@if (_saved)
+{
+    <p role="status">Saved. Orders already placed keep the locations they took their stock from.</p>
+}
+
+@if (_supply is null)
+{
+    <p class="pc-muted">Loading...</p>
+}
+else
+{
+    <table class="pc-table">
+        <thead><tr><th>Supplies</th><th>Location</th><th>Code</th><th>Preference</th></tr></thead>
+        <tbody>
+        @foreach (var l in Ordered())
+        {
+            var location = l;
+            var rank = _chosen.IndexOf(location.LocationId);
+            <tr @key="location.LocationId">
+                <td><input type="checkbox" checked="@(rank >= 0)" disabled="@(!_canSave)" @onchange="e => Tick(location.LocationId, e.Value is true)" aria-label="@($"{location.Name} supplies online orders")" /></td>
+                <td>@location.Name</td>
+                <td>@location.Code</td>
+                <td style="white-space:nowrap">
+                    @if (rank >= 0)
+                    {
+                        <span style="display:inline-block; min-width:2rem">@(rank + 1)</span>
+                        @if (_canSave && _chosen.Count > 1)
+                        {
+                            <button type="button" class="secondary" disabled="@(rank == 0)" @onclick="() => Move(location.LocationId, -1)" aria-label="@($"Prefer {location.Name} more")">Up</button>
+                            <button type="button" class="secondary" disabled="@(rank == _chosen.Count - 1)" @onclick="() => Move(location.LocationId, 1)" aria-label="@($"Prefer {location.Name} less")">Down</button>
+                        }
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+
+    <div class="pc-card">
+        <h2 style="margin-top:0">How an order is shared out</h2>
+        @if (_supply.Rules.Count > 1)
+        {
+            <label>Rule
+                <select @bind="_rule" disabled="@(!_canSave)">
+                    @foreach (var r in _supply.Rules) { <option value="@r.Key">@r.Title</option> }
+                </select>
+            </label>
+        }
+        <p class="pc-muted">@_supply.Rules.FirstOrDefault(r => r.Key == _rule)?.Description</p>
+        @if (_canSave) { <button type="button" disabled="@_busy" @onclick="SaveAsync">Save</button> }
+    </div>
+}
+
+@code {
+    private OnlineSupplyDto? _supply;
+    private List<Guid> _chosen = [];
+    private string _rule = "";
+    private string? _error;
+    private bool _busy, _saved, _canSave;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canSave = await Scope.CanAsync(PiranhaCommerce.Core.Identity.Permissions.SettingsManage);
+        try { Show(await Scope.RunAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.GetAsync())); }
+        catch (Exception ex) { _error = "Could not load this: " + ex.Message; }
+    }
+
+    private void Show(OnlineSupplyDto supply)
+    {
+        _supply = supply;
+        _rule = supply.Rule;
+        _chosen = supply.Locations.Where(l => l.Rank is not null).OrderBy(l => l.Rank).Select(l => l.LocationId).ToList();
+    }
+
+    private IEnumerable<SupplyLocationDto> Ordered() =>
+        _supply!.Locations.OrderBy(l => _chosen.IndexOf(l.LocationId) is var i and >= 0 ? i : int.MaxValue).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase);
+
+    private void Tick(Guid id, bool on)
+    {
+        _saved = false;
+        _chosen.Remove(id);
+        if (on) _chosen.Add(id);
+    }
+
+    private void Move(Guid id, int by)
+    {
+        _saved = false;
+        var i = _chosen.IndexOf(id);
+        var j = i + by;
+        if (i < 0 || j < 0 || j >= _chosen.Count) return;
+        (_chosen[i], _chosen[j]) = (_chosen[j], _chosen[i]);
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null; _saved = false;
+        try
+        {
+            var input = new OnlineSupplyInput(_chosen.ToList(), _rule);
+            Show(await Scope.RunAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.SaveAsync(input)));
+            _saved = true;
+        }
+        catch (PiranhaCommerceValidationException ex) { _error = string.Join(" ", ex.Errors.SelectMany(e => e.Value)); }
+        catch (Exception ex) { _error = "Could not save: " + ex.Message; }
+        finally { _busy = false; }
+    }
+}

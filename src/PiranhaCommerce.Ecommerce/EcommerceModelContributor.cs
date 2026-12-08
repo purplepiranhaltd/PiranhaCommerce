@@ -137,6 +137,32 @@ internal sealed class EcommerceModelContributor : IModelContributor
             e.HasOne<Product>().WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        b.Entity<SupplyLocation>(e =>
+        {
+            e.ToTable("SupplyLocation", Schema);
+            e.HasKey(x => x.LocationId);
+            e.Property(x => x.LocationId).ValueGeneratedNever();
+            e.HasOne<PiranhaCommerce.Catalog.StockLocation>().WithOne().HasForeignKey<SupplyLocation>(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<SupplySettings>(e =>
+        {
+            e.ToTable("SupplySettings", Schema);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Rule).HasMaxLength(50);
+        });
+
+        b.Entity<OrderAllocation>(e =>
+        {
+            e.ToTable("OrderAllocation", Schema);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.HasIndex(x => new { x.OrderLineId, x.LocationId }).IsUnique();
+            e.HasIndex(x => x.OrderId);
+            e.HasIndex(x => x.LocationId);
+            e.HasOne<OrderLine>().WithMany().HasForeignKey(x => x.OrderLineId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PiranhaCommerce.Catalog.StockLocation>().WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         b.Entity<Shipment>(e =>
         {
             e.ToTable("Shipment", Schema);

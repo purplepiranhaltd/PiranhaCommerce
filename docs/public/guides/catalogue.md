@@ -113,10 +113,20 @@ Locations form a **tree** with the default one at the top (admin: Catalog > Loca
 - `POST` and `PUT /stock-locations` take `parentId` and `holdsStock`. Leave them out and a new location goes under the top one and holds stock; an update leaves them as they were.
 - **Holds stock** cannot be turned off while the location still has stock, or has a transfer on the way to or from it.
 - A location cannot be moved inside itself or anything inside it, and the top one cannot be moved or deactivated. To deactivate a location, first deactivate or move those inside it.
-- Online orders take stock from `PiranhaCommerce:Ecommerce:StockLocationId` (the top location when empty), so that one must stay active and hold stock. To stop the top location holding stock, point the setting at another first.
+- A location that [supplies online orders](#locations-that-supply-online-orders), or still has orders waiting to be sent, stays active and keeps holding stock.
 - The stock column of an import and export is the top location's, so remove it if that location holds no stock.
 
 A role can be given at one location, and passed down to those inside it: see [Roles at a location](staff.md#roles-at-a-location). Adding or changing locations needs `stock.adjust` at every location.
+
+### Locations that supply online orders
+
+Under **Orders > Online supply** you tick the locations that send online orders and put them in order of preference (`GET` and `PUT /online-supply` with `locationIds`, most preferred first; changing it needs `settings.manage`). Until you do, there is one: the top location, or the one named in the older `PiranhaCommerce:Ecommerce:StockLocationId` setting, which saving this page replaces.
+
+- **The shop offers what they hold between them.** Stock anywhere else is not for sale online.
+- **Each order takes its stock when it is placed.** The whole order comes from the most preferred location that has all of it. If none does, as few locations as possible are used, splitting a line if need be. With more than twelve supplying locations they are simply used in order.
+- **Where it came from is kept with the order** and shown to staff only (`GET /orders/{id}/allocations`). Shoppers are not told.
+- **Changing the list leaves placed orders alone.** They are sent from, cancelled back to and returned to the locations they took from.
+- **Your own rule.** Register an `IOrderAllocationRule` and it can be chosen on the same page. Its answer is checked: each line exactly its quantity, from supplying locations, within what they have.
 
 ### Low stock alerts
 

@@ -24,7 +24,7 @@ API paths below are under `/api/v1`. Enums travel as names (`"Placed"`).
 
 Order numbers are sequential, starting at `ORD-1001`. Orders never change when a product is edited, and they survive deleting a customer. A product that has been sold cannot be deleted.
 
-**Settings:** `PiranhaCommerce:Ecommerce:Currency` (default `GBP`) and `PiranhaCommerce:Ecommerce:StockLocationId` (default: the built-in location).
+**Settings:** `PiranhaCommerce:Ecommerce:Currency` (default `GBP`). Where an order's stock comes from is chosen in the admin: see [locations that supply online orders](catalogue.md#locations-that-supply-online-orders).
 
 ## Guest baskets and checkout
 

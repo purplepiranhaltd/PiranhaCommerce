@@ -213,7 +213,10 @@ public sealed class EcommerceOptions
     [Required, RegularExpression("^[A-Za-z]{3}$")]
     public string Currency { get; set; } = "GBP";
 
-    /// <summary>Where online orders take stock from (and cancellations return it to). The default location when empty.</summary>
+    /// <summary>
+    /// Where online orders take stock from until the shop chooses its supplying locations (Orders, then Online supply), which replaces
+    /// this. The default location when empty.
+    /// </summary>
     public Guid? StockLocationId { get; set; }
 
     /// <summary>When true an order can only move to Processing once it is fully paid. Off by default (invoice and pay-on-collection shops).</summary>

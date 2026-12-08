@@ -259,6 +259,7 @@ internal sealed class CatalogModelContributor : IModelContributor
             e.Property(m => m.Reference).HasMaxLength(200);
             e.Property(m => m.Actor).HasMaxLength(256);
             e.HasIndex(m => new { m.ProductId, m.CreatedUtc });
+            e.HasIndex(m => m.Reference); // an order's movements are looked up by its reference
             // Audit ledger: a product with history cannot be deleted out from under it.
             e.HasOne<Product>().WithMany().HasForeignKey(m => m.ProductId).OnDelete(DeleteBehavior.Restrict);
         });

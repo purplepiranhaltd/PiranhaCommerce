@@ -47,7 +47,8 @@ public interface IOrderService
 
 internal sealed partial class OrderService(
     PiranhaCommerceDbContext db, IStockService stock, ICustomerService customers, IOptions<EcommerceOptions> options,
-    IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
+    IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules,
+    IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
     public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default)
     {
@@ -115,7 +116,10 @@ internal sealed partial class OrderService(
         return ToDto(order, PaymentTotals.StatusOf(order.Total, paid, refunded), paid, refunded, shipments);
     }
 
-    public async Task<OrderDto?> CheckoutAsync(Guid basketId, CheckoutInput input, string? actor = null, CancellationToken ct = default)
+    public Task<OrderDto?> CheckoutAsync(Guid basketId, CheckoutInput input, string? actor = null, CancellationToken ct = default) =>
+        CheckoutAsync(basketId, input, actor, attempt: 1, ct);
+
+    private async Task<OrderDto?> CheckoutAsync(Guid basketId, CheckoutInput input, string? actor, int attempt, CancellationToken ct)
     {
         ModelValidator.ValidateOrThrow(input);
         ValidateAddress(input.ShippingAddress!, nameof(CheckoutInput.ShippingAddress));
@@ -128,10 +132,11 @@ internal sealed partial class OrderService(
         if (input.CustomerId is { } customerId && await customers.GetAsync(customerId, ct) is null)
             throw new PiranhaCommerceValidationException(nameof(CheckoutInput.CustomerId), "That customer does not exist.");
 
-        var locationId = options.Value.StockLocationId ?? StockLocations.DefaultId;
+        var suppliers = await OnlineSupply.LocationsAsync(db, options.Value, ct);
+        var rule = await OnlineSupply.RuleAsync(db, allocationRules, ct);
         var productIds = await db.Set<BasketLine>().AsNoTracking().Where(l => l.BasketId == basketId).Select(l => l.ProductId).ToListAsync(ct);
         if (productIds.Count == 0) throw new PiranhaCommerceConflictException("The basket is empty.");
-        await stock.EnsureLevelsAsync(productIds, locationId, ct); // before the transaction: a failed insert would abort a PostgreSQL one
+        foreach (var supplier in suppliers) await stock.EnsureLevelsAsync(productIds, supplier, ct); // before the transaction: a failed insert would abort a PostgreSQL one
 
         var orderId = Guid.NewGuid(); // fixed outside the retried delegate so a retry after an ambiguous commit can recognise its own success
         var currency = options.Value.Currency.ToUpperInvariant();
@@ -265,11 +270,36 @@ internal sealed partial class OrderService(
                         subtotal = order.Subtotal, shippingTotal = order.ShippingTotal, discountTotal = order.DiscountTotal, taxTotal = order.TaxTotal, total = order.Total,
                     });
 
-                    // 4. Take the stock, in the same transaction. Short stock throws and rolls everything back, claim included.
+                    // 4. Share the order between the supplying locations, then take the stock, in the same transaction. Short stock throws
+                    // and rolls everything back, claim included.
                     var reference = OrderNumbers.Format(number);
-                    await stock.ApplyInTransactionAsync(
-                        lines.Select(l => new StockChange(l.Id, -l.Quantity, "Order placed", reference, $"\"{l.Name}\"")).ToList(),
-                        locationId, allowNegative: false, actor, token);
+                    var ordered = lines.Select(l => l.Id).ToList();
+                    var levels = await db.Set<StockLevel>().AsNoTracking().Where(l => ordered.Contains(l.ProductId) && suppliers.Contains(l.LocationId))
+                        .Select(l => new { l.ProductId, l.LocationId, l.Quantity }).ToListAsync(token);
+                    var request = new AllocationRequest(
+                        input.ShippingAddress!,
+                        order.Lines.Select(l => new AllocationLine(l.Id, l.ProductId, l.Quantity)).ToList(),
+                        suppliers.Select(s => new AllocationSource(s, levels.Where(l => l.LocationId == s)
+                            .ToDictionary(l => l.ProductId, l => (int)Math.Clamp(Math.Floor(l.Quantity), 0, int.MaxValue)))).ToList());
+                    var shares = await rule.AllocateAsync(request, token);
+                    if (shares is null)
+                    {
+                        var missing = order.Lines.FirstOrDefault(l => request.Sources.Sum(s => (long)s.Available.GetValueOrDefault(l.ProductId)) < l.Quantity);
+                        throw new PiranhaCommerceConflictException($"Not enough stock for {(missing is null ? "this order" : "\"" + missing.Name + "\"")}.");
+                    }
+                    OnlineSupply.Check(request, shares, rule.Key);
+                    var byLine = order.Lines.ToDictionary(l => l.Id);
+                    try
+                    {
+                        await stock.ApplyInTransactionAsync(
+                            shares.Select(s => new StockChange(byLine[s.LineId].ProductId, -s.Quantity, "Order placed", reference, $"\"{byLine[s.LineId].Name}\"", s.LocationId)).ToList(),
+                            suppliers[0], allowNegative: false, actor, token);
+                    }
+                    catch (PiranhaCommerceConflictException ex) when (suppliers.Count > 1)
+                    {
+                        throw new StockMovedException(ex.Message); // someone else got there first; another location may still have it
+                    }
+                    db.AddRange(shares.Select(s => new OrderAllocation { OrderId = orderId, OrderLineId = s.LineId, LocationId = s.LocationId, Quantity = s.Quantity }));
 
                     // 5. Pay with the gift voucher, if the basket holds one. It is a way of paying: it comes AFTER the total (and the
                     // tax) is known and changes neither. One conditional update takes the money, so a voucher spent by two orders at
@@ -306,6 +336,12 @@ internal sealed partial class OrderService(
                 },
                 async token => await db.Set<Order>().AsNoTracking().AnyAsync(o => o.Id == orderId, token),
                 ct);
+        }
+        catch (StockMovedException ex)
+        {
+            db.ChangeTracker.Clear();
+            if (attempt >= 3) throw new PiranhaCommerceConflictException(ex.Message);
+            return await CheckoutAsync(basketId, input, actor, attempt + 1, ct); // share it out again from what is there now
         }
         catch (BasketAlreadyClaimedException)
         {
@@ -352,12 +388,17 @@ internal sealed partial class OrderService(
         }
 
         var from = current.Stage;
-        var locationId = options.Value.StockLocationId ?? StockLocations.DefaultId;
-        var returning = to == OrderStage.Cancelled
-            ? await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == id).OrderBy(l => l.Position)
-                .Select(l => new StockChange(l.ProductId, l.Quantity, "Order cancelled", OrderNumbers.Format(current.Number), "\"" + l.Name + "\"")).ToListAsync(ct)
-            : [];
-        if (returning.Count > 0) await stock.EnsureLevelsAsync(returning.Select(r => r.ProductId), locationId, ct);
+        // A cancelled order puts each part back where it was taken from.
+        var returning = new List<StockChange>();
+        if (to == OrderStage.Cancelled)
+        {
+            var ordered = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == id).ToDictionaryAsync(l => l.Id, ct);
+            returning = (await OnlineSupply.AllocationsAsync(db, options.Value, id, ct)).OrderBy(a => ordered[a.OrderLineId].Position)
+                .Select(a => new StockChange(ordered[a.OrderLineId].ProductId, a.Quantity, "Order cancelled", OrderNumbers.Format(current.Number), "\"" + ordered[a.OrderLineId].Name + "\"", a.LocationId))
+                .ToList();
+            foreach (var place in returning.GroupBy(r => r.LocationId!.Value))
+                await stock.EnsureLevelsAsync(place.Select(r => r.ProductId), place.Key, ct);
+        }
 
         var strategy = db.Database.CreateExecutionStrategy();
         try
@@ -396,15 +437,22 @@ internal sealed partial class OrderService(
                             .Select(l => new { l.Id, Remaining = l.Quantity - l.QuantityShipped }).ToListAsync(token);
                         if (unsent.Count > 0)
                         {
+                            // One parcel from each location that still had something to send.
+                            var allocated = await OnlineSupply.StoreAsync(db, options.Value, id, token);
                             await db.Set<OrderLine>().Where(l => l.OrderId == id && l.QuantityShipped < l.Quantity)
                                 .ExecuteUpdateAsync(s => s.SetProperty(l => l.QuantityShipped, l => l.Quantity), token);
-                            var shipmentId = Guid.NewGuid();
-                            events?.Publish(EcommerceEvents.ShipmentCreated, new { shipmentId, orderId = id, number = current.Number, reference = OrderNumbers.Format(current.Number), lineCount = unsent.Count });
-                            db.Add(new Shipment
+                            await db.Set<OrderAllocation>().Where(a => a.OrderId == id && a.QuantityShipped < a.Quantity)
+                                .ExecuteUpdateAsync(s => s.SetProperty(a => a.QuantityShipped, a => a.Quantity), token);
+                            foreach (var parcel in allocated.Where(a => a.QuantityShipped < a.Quantity).GroupBy(a => a.LocationId))
                             {
-                                Id = shipmentId, OrderId = id, ShippedUtc = now, Actor = actor,
-                                Lines = unsent.Select(u => new ShipmentLine { ShipmentId = shipmentId, OrderLineId = u.Id, Quantity = u.Remaining }).ToList(),
-                            });
+                                var shipmentId = Guid.NewGuid();
+                                events?.Publish(EcommerceEvents.ShipmentCreated, new { shipmentId, orderId = id, number = current.Number, reference = OrderNumbers.Format(current.Number), lineCount = parcel.Count(), locationId = parcel.Key });
+                                db.Add(new Shipment
+                                {
+                                    Id = shipmentId, OrderId = id, ShippedUtc = now, Actor = actor, LocationId = parcel.Key,
+                                    Lines = parcel.Select(a => new ShipmentLine { ShipmentId = shipmentId, OrderLineId = a.OrderLineId, Quantity = a.Quantity - a.QuantityShipped }).ToList(),
+                                });
+                            }
                             await db.SaveChangesAsync(token);
                         }
                     }
@@ -451,7 +499,7 @@ internal sealed partial class OrderService(
 
                     if (returning.Count > 0)
                     {
-                        await stock.ApplyInTransactionAsync(returning, locationId, allowNegative: true, actor, token);
+                        await stock.ApplyInTransactionAsync(returning, returning[0].LocationId!.Value, allowNegative: true, actor, token);
                         await db.SaveChangesAsync(token);
                     }
                     return true;
@@ -520,5 +568,6 @@ internal sealed partial class OrderService(
     private static OrderAddressDto? ToDto(OrderAddress? a) =>
         a is null ? null : new OrderAddressDto(a.Recipient, a.Line1, a.Line2, a.City, a.Region, a.PostalCode, a.CountryCode);
 
+    private sealed class StockMovedException(string message) : Exception(message);
     private sealed class BasketAlreadyClaimedException : Exception;
 }

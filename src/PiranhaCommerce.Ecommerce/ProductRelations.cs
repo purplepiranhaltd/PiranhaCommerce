@@ -171,9 +171,9 @@ internal sealed class ProductRelationService(PiranhaCommerceDbContext db, IOptio
     private async Task<Dictionary<Guid, SuggestedProductDto>> ShownAsync(List<Guid> ids, Guid? customerId, CancellationToken ct)
     {
         if (ids.Count == 0) return [];
-        var location = options.Value.StockLocationId ?? StockLocations.DefaultId;
+        var suppliers = await OnlineSupply.LocationsAsync(db, options.Value, ct);
         var published = (await db.Set<ProductListing>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && l.Published).Select(l => l.ProductId).ToListAsync(ct)).ToHashSet();
-        var inStock = await ShopStock.InStockAsync(db, ids, location, ct);
+        var inStock = await ShopStock.InStockAsync(db, ids, suppliers, ct);
         var products = (await db.Set<Product>().AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => new { p.Id, p.Name, p.Sku, p.Slug }).ToListAsync(ct)).Where(p => published.Contains(p.Id)).ToList();
         var shownIds = products.Select(p => p.Id).ToList();
         var prices = (await pricing.PricesAsync(customerId, shownIds, null, ct)).ToDictionary(x => x.ProductId);

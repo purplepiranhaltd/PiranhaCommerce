@@ -70,12 +70,12 @@ internal sealed class WishlistService(PiranhaCommerceDbContext db, IOptions<Ecom
         var items = await db.Set<WishlistItem>().AsNoTracking().Where(i => i.CustomerId == customerId).OrderByDescending(i => i.AddedUtc).ThenBy(i => i.Id).ToListAsync(ct);
         if (items.Count == 0) return [];
         var ids = items.Select(i => i.ProductId).ToList();
-        var location = options.Value.StockLocationId ?? StockLocations.DefaultId;
+        var suppliers = await OnlineSupply.LocationsAsync(db, options.Value, ct);
         var products = await db.Set<Product>().AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => new { p.Id, p.Name, p.Sku, p.Slug }).ToDictionaryAsync(p => p.Id, ct);
         var prices = (await pricing.PricesAsync(customerId, ids, null, ct)).ToDictionary(x => x.ProductId);
         var images = await ShopImages.FirstAsync(db, ids, ct);
         var published = (await db.Set<ProductListing>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && l.Published).Select(l => l.ProductId).ToListAsync(ct)).ToHashSet();
-        var inStock = await ShopStock.InStockAsync(db, ids, location, ct);
+        var inStock = await ShopStock.InStockAsync(db, ids, suppliers, ct);
         return items.Where(i => products.ContainsKey(i.ProductId)).Select(i =>
         {
             var p = products[i.ProductId];

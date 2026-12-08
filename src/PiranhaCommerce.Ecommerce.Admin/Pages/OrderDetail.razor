@@ -113,9 +113,13 @@ else
 
     <div class="pc-card">
         <h2 style="margin-top:0">Sending</h2>
+        @if (OrderPlaces.Count == 1)
+        {
+            <p class="pc-muted">Stock for this order was taken from @OrderPlaces[0].Name.</p>
+        }
         <table class="pc-table">
             <thead>
-                <tr><th>Product</th><th style="text-align:right">Bought</th><th style="text-align:right">Sent</th><th style="text-align:right">Returned</th>
+                <tr><th>Product</th>@if (Split) { <th>Taken from</th> }<th style="text-align:right">Bought</th><th style="text-align:right">Sent</th><th style="text-align:right">Returned</th>
                     @if (_order.Stage == OrderStage.Processing) { <th style="text-align:right">Send now</th> }</tr>
             </thead>
             <tbody>
@@ -124,6 +128,15 @@ else
                 var line = l;
                 <tr>
                     <td>@l.Name</td>
+                    @if (Split)
+                    {
+                        <td>
+                            @foreach (var a in _allocations.Where(x => x.OrderLineId == line.Id))
+                            {
+                                <div>@a.LocationName: @a.Quantity@(a.QuantityShipped > 0 ? $" ({a.QuantityShipped} sent)" : "")</div>
+                            }
+                        </td>
+                    }
                     <td style="text-align:right">@l.Quantity</td>
                     <td style="text-align:right">@l.QuantityShipped</td>
                     <td style="text-align:right">@l.QuantityReturned</td>
@@ -148,6 +161,15 @@ else
         }
         else if (_order.Stage == OrderStage.Processing && _canFulfil)
         {
+            @if (Waiting.Count > 1)
+            {
+                <label>Parcel leaves from
+                    <select @bind="_sendFrom" aria-label="Parcel leaves from">
+                        <option value="">Choose a location (or send everything: one parcel from each)</option>
+                        @foreach (var place in Waiting) { <option value="@place.Id">@place.Name</option> }
+                    </select>
+                </label>
+            }
             @if (_carriers.Count > 0)
             {
                 <label>Carrier
@@ -164,7 +186,7 @@ else
             <label>Tracking number (optional) <input type="text" maxlength="100" @bind="_trackingNumber" /></label>
             <label>Tracking link (optional, https://...) <input type="text" maxlength="500" @bind="_trackingUrl" /></label>
             <button type="button" disabled="@_busy" @onclick="SendChosenAsync">Send the quantities above</button>
-            <button type="button" class="secondary" disabled="@_busy" @onclick="SendAllAsync">Send everything left</button>
+            <button type="button" class="secondary" disabled="@_busy" @onclick="SendAllAsync">@(_sendFrom is null ? "Send everything left" : "Send everything left at that location")</button>
             <p class="pc-muted">Sending does not change stock (it was taken when the order was placed). When the last item has gone the order is completed.</p>
             @if (_order.Lines.Any(x => x.QuantityShipped > 0))
             {
@@ -175,13 +197,14 @@ else
         @if (_shipments is { Count: > 0 })
         {
             <table class="pc-table">
-                <thead><tr><th>Sent</th><th>What</th><th>Carrier</th><th>Tracking</th><th>By</th></tr></thead>
+                <thead><tr><th>Sent</th><th>What</th>@if (Split) { <th>From</th> }<th>Carrier</th><th>Tracking</th><th>By</th></tr></thead>
                 <tbody>
                 @foreach (var sh in _shipments)
                 {
                     <tr>
                         <td>@sh.ShippedUtc.ToString("dd MMM yyyy HH:mm") UTC</td>
                         <td>@string.Join(", ", sh.Lines.Select(x => x.Quantity + " x " + x.Name))</td>
+                        @if (Split) { <td>@OrderPlaces.FirstOrDefault(p => p.Id == sh.LocationId).Name</td> }
                         <td>@sh.Carrier</td>
                         <td>
                             @if (!string.IsNullOrWhiteSpace(sh.TrackingUrl)) { <a href="@sh.TrackingUrl" target="_blank" rel="noopener noreferrer">@(sh.TrackingNumber ?? "Track")</a> }
@@ -255,6 +278,15 @@ else
             </table>
             <label>Reason <input type="text" maxlength="200" @bind="_returnReason" /></label>
             <label>Note (optional) <input type="text" maxlength="1000" @bind="_returnNote" /></label>
+            @if (_holding.Count > 1)
+            {
+                <label>Put back at
+                    <select @bind="_returnTo" aria-label="Put back at">
+                        <option value="">Where it was sent from</option>
+                        @foreach (var place in _holding) { <option value="@place.LocationId">@place.Name</option> }
+                    </select>
+                </label>
+            }
             @if (_returns is null || _returns.All(r => !r.ShippingIncluded))
             {
                 <label><input type="checkbox" @bind="_returnShipping" /> Include the delivery charge in the suggested refund</label>
@@ -424,6 +456,18 @@ else
     private decimal _refundAmount;
     private string _refundKey = Guid.NewGuid().ToString("N");
 
+    private IReadOnlyList<AllocationDto> _allocations = [];
+    private List<SupplyLocationDto> _holding = [];
+    private Guid? _sendFrom, _returnTo;
+
+    /// <summary>The locations this order took stock from.</summary>
+    private List<(Guid Id, string Name)> OrderPlaces => _allocations.Select(a => (a.LocationId, a.LocationName)).Distinct().ToList();
+
+    /// <summary>Those that still have something to send.</summary>
+    private List<(Guid Id, string Name)> Waiting => _allocations.Where(a => a.QuantityShipped < a.Quantity).Select(a => (a.LocationId, a.LocationName)).Distinct().ToList();
+
+    private bool Split => OrderPlaces.Count > 1;
+
     private static int QtyOf(Dictionary<Guid, int> map, Guid id) => map.GetValueOrDefault(id);
 
     private static void SetQty(Dictionary<Guid, int> map, Guid id, string? text) =>
@@ -450,6 +494,9 @@ else
         _providers = await Scope.RunAsync<IPaymentService, IReadOnlyList<PaymentProviderDto>>(s => Task.FromResult(s.Providers()));
         _shipments = await Scope.RunAsync<IFulfilmentService, IReadOnlyList<ShipmentDto>?>(s => s.ListShipmentsAsync(Id));
         _returns = await Scope.RunAsync<IFulfilmentService, IReadOnlyList<ReturnDto>?>(s => s.ListReturnsAsync(Id));
+        _allocations = await Scope.RunAsync<IFulfilmentService, IReadOnlyList<AllocationDto>?>(s => s.ListAllocationsAsync(Id)) ?? [];
+        _holding = (await Scope.RunAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.GetAsync())).Locations.OrderBy(l => l.Name).ToList();
+        if (Waiting.All(w => w.Id != _sendFrom)) _sendFrom = null;
         _disputes = (await Scope.RunAsync<IDisputeService, IReadOnlyList<PaymentDisputeDto>?>(s => s.ListForOrderAsync(Id)))?.ToList();
         _requests = (await Scope.RunAsync<IReturnRequestService, IReadOnlyList<ReturnRequestDto>?>(s => s.ListForOrderAsync(Id)))?.ToList();
         var refunders = _providers.Where(x => x.CanRefund).Select(x => x.Name).ToHashSet();
@@ -534,13 +581,13 @@ else
         await ReloadAsync();
     }
 
-    private Task SendAllAsync() => SendAsync(new ShipmentInput { CarrierId = _carrierId, Carrier = _carrier, TrackingNumber = _trackingNumber, TrackingUrl = _trackingUrl });
+    private Task SendAllAsync() => SendAsync(new ShipmentInput { LocationId = _sendFrom, CarrierId = _carrierId, Carrier = _carrier, TrackingNumber = _trackingNumber, TrackingUrl = _trackingUrl });
 
     private Task SendChosenAsync()
     {
         var lines = _sendQty.Where(kv => kv.Value > 0).Select(kv => new FulfilmentLineInput { OrderLineId = kv.Key, Quantity = kv.Value }).ToList();
         if (lines.Count == 0) { _error = "Enter how many of each item are in this parcel, or send everything left."; return Task.CompletedTask; }
-        return SendAsync(new ShipmentInput { Lines = lines, CarrierId = _carrierId, Carrier = _carrier, TrackingNumber = _trackingNumber, TrackingUrl = _trackingUrl });
+        return SendAsync(new ShipmentInput { Lines = lines, LocationId = _sendFrom, CarrierId = _carrierId, Carrier = _carrier, TrackingNumber = _trackingNumber, TrackingUrl = _trackingUrl });
     }
 
     private List<ReturnRequestDto>? _requests;
@@ -582,14 +629,14 @@ else
         {
             var lines = _returnQty.Where(kv => kv.Value > 0)
                 .Select(kv => new ReturnLineInput { OrderLineId = kv.Key, Quantity = kv.Value, Restock = !_noRestock.Contains(kv.Key) }).ToList();
-            var input = new ReturnInput { Reason = _returnReason ?? "", Note = _returnNote, IncludeShipping = _returnShipping, ReturnRequestId = _returnRequestId, Lines = lines };
+            var input = new ReturnInput { Reason = _returnReason ?? "", Note = _returnNote, IncludeShipping = _returnShipping, ReturnRequestId = _returnRequestId, LocationId = _returnTo, Lines = lines };
             var actor = await Auth.GetActorAsync();
             var saved = await Scope.RunAsync<IFulfilmentService, ReturnDto?>(s => s.RecordReturnAsync(Id, input, actor));
             if (saved is not null)
             {
                 _returnNotice = $"Return recorded. Suggested refund: {saved.SuggestedRefund:N2} {_order!.Currency}.";
                 _refundAmount = saved.SuggestedRefund;
-                _returnQty.Clear(); _noRestock.Clear(); _returnReason = _returnNote = null; _returnShipping = false; _returnRequestId = null;
+                _returnQty.Clear(); _noRestock.Clear(); _returnReason = _returnNote = null; _returnShipping = false; _returnRequestId = null; _returnTo = null;
             }
         }
         catch (PiranhaCommerceValidationException ex) { _error = string.Join(" ", ex.Errors.SelectMany(e => e.Value)); }

@@ -29,7 +29,7 @@ public interface IStockService
     Task EnsureLevelsAsync(IEnumerable<Guid> productIds, Guid locationId, CancellationToken ct = default);
 
     /// <summary>
-    /// Applies the changes at one location as part of a transaction the CALLER has opened on this same scope (it must run inside the
+    /// Applies the changes (each at its own <see cref="StockChange.LocationId"/>, or else at <paramref name="locationId"/>) as part of a transaction the CALLER has opened on this same scope (it must run inside the
     /// caller's execution-strategy delegate). Records one movement per change; the caller's <c>SaveChangesAsync</c> saves them and the
     /// caller's commit makes them permanent. Throws <see cref="PiranhaCommerceConflictException"/> when a change would take stock below
     /// zero (<paramref name="allowNegative"/> false), which should roll the caller's transaction back.
@@ -181,24 +181,25 @@ internal sealed class StockService(PiranhaCommerceDbContext db, StaffCaller call
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("ApplyInTransactionAsync must run inside a transaction opened by the caller.");
 
-        // Fixed order (by product) so two checkouts that share products always lock rows in the same order and cannot deadlock.
-        foreach (var change in changes.OrderBy(c => c.ProductId))
+        // Fixed order (by product, then location) so two checkouts that share products always lock rows in the same order and cannot deadlock.
+        foreach (var change in changes.OrderBy(c => c.ProductId).ThenBy(c => c.LocationId ?? locationId))
         {
             var delta = change.Delta;
+            var at = change.LocationId ?? locationId;
             var changed = allowNegative
-                ? await db.Set<StockLevel>().Where(l => l.ProductId == change.ProductId && l.LocationId == locationId)
+                ? await db.Set<StockLevel>().Where(l => l.ProductId == change.ProductId && l.LocationId == at)
                     .ExecuteUpdateAsync(s => s.SetProperty(l => l.Quantity, l => l.Quantity + delta), ct)
-                : await db.Set<StockLevel>().Where(l => l.ProductId == change.ProductId && l.LocationId == locationId && l.Quantity + delta >= 0)
+                : await db.Set<StockLevel>().Where(l => l.ProductId == change.ProductId && l.LocationId == at && l.Quantity + delta >= 0)
                     .ExecuteUpdateAsync(s => s.SetProperty(l => l.Quantity, l => l.Quantity + delta), ct);
             if (changed == 0)
                 throw new PiranhaCommerceConflictException($"Not enough stock for {change.Label ?? "a product"}.");
 
             var balance = await db.Set<StockLevel>().AsNoTracking()
-                .Where(l => l.ProductId == change.ProductId && l.LocationId == locationId).Select(l => l.Quantity).FirstAsync(ct);
+                .Where(l => l.ProductId == change.ProductId && l.LocationId == at).Select(l => l.Quantity).FirstAsync(ct);
             db.Add(new StockMovement
             {
                 ProductId = change.ProductId,
-                LocationId = locationId,
+                LocationId = at,
                 Delta = delta,
                 Balance = balance,
                 Reason = change.Reason,

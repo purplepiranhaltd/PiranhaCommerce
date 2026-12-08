@@ -86,8 +86,9 @@ Agreed December 2026, built in stages.
    became whole-business roles. Someone who manages staff at a location (and below, when passed down) sees only the people there, can bring in
    others by email address, gives only roles whose permissions they hold
    there, and changes an account only when all its assignments are inside their area. Editing roles needs it on the top location.
-3. **Several supplying locations:** a business ticks which locations supply online orders. An order is allocated when placed and may be split into
-   shipments. The rule is replaceable, with two built in: priority order (fewest locations, highest ranked first) and staff decide.
+3. **Several supplying locations** (priority order built): a business ticks which locations supply online orders. An order is allocated when
+   placed and may be split into shipments. The rule is replaceable, with two to be built in: priority order (fewest locations, highest ranked
+   first), which is built, and staff decide, which is not yet (nor is moving an order's stock to another location).
 4. **Orders follow the stock:** someone with an orders role at a location sees the orders it supplies and ships only its items. Refunding and
    cancelling a whole order need the role on the top location.
 5. **Nearest to the customer:** a third rule, using location postcodes and a replaceable postcode lookup (postcodes.io first, UK only).
@@ -213,7 +214,6 @@ Where the rest stands:
 - Stock is taken when the order is placed (checkout is one step, so there is no separate hold). An order nobody pays no longer holds it for ever: with
   `UnpaidOrderHours` set, unpaid orders are cancelled and the stock put back. Not built: holding stock for a basket before checkout.
   Old open baskets are cleared automatically.
-- Per-order stock location (every online order currently draws from `PiranhaCommerce:Ecommerce:StockLocationId`, or the default location).
 - One currency per store (`PiranhaCommerce:Ecommerce:Currency`, default GBP).
 - Quantities are whole numbers in baskets; stock itself supports fractions for channels that need them.
 - Order emails and notifications: built; guest checkout rules are the `AllowGuestCheckout` setting.

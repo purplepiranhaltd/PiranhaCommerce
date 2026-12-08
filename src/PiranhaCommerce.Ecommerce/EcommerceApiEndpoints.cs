@@ -180,6 +180,13 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
                 await svc.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound())
             .RequirePermission(Permissions.SettingsManage);
 
+        var supply = api.MapGroup("/online-supply").WithTags("Online supply").RequirePermission(Permissions.Access);
+
+        supply.MapGet("/", async (IOnlineSupplyService svc, CancellationToken ct) => Results.Ok(await svc.GetAsync(ct)));
+
+        supply.MapPut("/", async (OnlineSupplyInput input, IOnlineSupplyService svc, CancellationToken ct) => Results.Ok(await svc.SaveAsync(input, ct)))
+            .RequirePermission(Permissions.SettingsManage);
+
         var orders = api.MapGroup("/orders").WithTags("Orders").RequirePermission(Permissions.OrdersView);
 
         orders.MapGet("/", async (int? page, int? pageSize, OrderStage? stage, string? search, IOrderService svc, CancellationToken ct) =>
@@ -258,6 +265,9 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
         orders.MapPost("/{id:guid}/payments/{paymentId:guid}/refund", async (Guid id, Guid paymentId, RefundStartInput input, IGatewayService svc, HttpContext http, CancellationToken ct) =>
                 await svc.RefundAsync(id, paymentId, input, http.User.FindFirst("email")?.Value, ct) is { } r ? Results.Ok(r) : Results.NotFound())
             .RequirePermission(Permissions.OrdersRefund);
+
+        orders.MapGet("/{id:guid}/allocations", async (Guid id, IFulfilmentService svc, CancellationToken ct) =>
+            await svc.ListAllocationsAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound());
 
         orders.MapGet("/{id:guid}/shipments", async (Guid id, IFulfilmentService svc, CancellationToken ct) =>
             await svc.ListShipmentsAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound());

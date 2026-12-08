@@ -135,11 +135,11 @@ internal static class ShopStock
     /// Which of these products can be bought now: they have stock where online orders take it from, or (for a product that comes in options,
     /// which holds no stock itself) any of their variants does.
     /// </summary>
-    public static async Task<HashSet<Guid>> InStockAsync(PiranhaCommerceDbContext db, IReadOnlyCollection<Guid> ids, Guid location, CancellationToken ct)
+    public static async Task<HashSet<Guid>> InStockAsync(PiranhaCommerceDbContext db, IReadOnlyCollection<Guid> ids, IReadOnlyCollection<Guid> suppliers, CancellationToken ct)
     {
-        var own = await db.Set<StockLevel>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && l.LocationId == location && l.Quantity > 0).Select(l => l.ProductId).ToListAsync(ct);
+        var own = await db.Set<StockLevel>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && suppliers.Contains(l.LocationId) && l.Quantity > 0).Select(l => l.ProductId).ToListAsync(ct);
         var viaVariants = await db.Set<ProductVariant>().AsNoTracking().Where(v => ids.Contains(v.ParentProductId)
-                && db.Set<StockLevel>().Any(l => l.ProductId == v.ProductId && l.LocationId == location && l.Quantity > 0))
+                && db.Set<StockLevel>().Any(l => l.ProductId == v.ProductId && suppliers.Contains(l.LocationId) && l.Quantity > 0))
             .Select(v => v.ParentProductId).ToListAsync(ct);
         return [.. own, .. viaVariants];
     }
@@ -159,7 +159,7 @@ internal sealed class ShopCatalogueService(PiranhaCommerceDbContext db, IGroupPr
 {
     public const int LowStockAt = 5;
 
-    private Guid Location => options.Value.StockLocationId ?? StockLocations.DefaultId;
+    private Task<List<Guid>> SuppliersAsync(CancellationToken ct) => OnlineSupply.LocationsAsync(db, options.Value, ct);
 
     private sealed record CategoryRow(Guid Id, string Name, string? Slug, string? Description, string? MetaTitle, string? MetaDescription, Guid? ParentId, int DisplayOrder);
 
@@ -277,8 +277,8 @@ internal sealed class ShopCatalogueService(PiranhaCommerceDbContext db, IGroupPr
         if (q.MaxPrice is { } max) query = query.Where(p => p.Price <= max);
         if (q.InStockOnly)
         {
-            var location = Location;
-            query = query.Where(p => db.Set<StockLevel>().Any(l => l.LocationId == location && l.Quantity > 0
+            var suppliers = await SuppliersAsync(ct);
+            query = query.Where(p => db.Set<StockLevel>().Any(l => suppliers.Contains(l.LocationId) && l.Quantity > 0
                 && (l.ProductId == p.Id || db.Set<ProductVariant>().Any(v => v.ParentProductId == p.Id && v.ProductId == l.ProductId))));
         }
 
@@ -493,8 +493,9 @@ internal sealed class ShopCatalogueService(PiranhaCommerceDbContext db, IGroupPr
 
     private async Task<Dictionary<Guid, decimal>> StockAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
-        var location = Location;
-        return await db.Set<StockLevel>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && l.LocationId == location).ToDictionaryAsync(l => l.ProductId, l => l.Quantity, ct);
+        var suppliers = await SuppliersAsync(ct);
+        return await db.Set<StockLevel>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && suppliers.Contains(l.LocationId) && l.Quantity > 0)
+            .GroupBy(l => l.ProductId).Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity, ct);
     }
 
     private Task<Dictionary<Guid, ShopImageDto>> FirstImagesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => ShopImages.FirstAsync(db, ids, ct);

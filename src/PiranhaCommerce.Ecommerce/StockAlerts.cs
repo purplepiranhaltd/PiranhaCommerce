@@ -115,12 +115,13 @@ internal sealed class StockAlertService(PiranhaCommerceDbContext db, IOptions<Ec
 
     public async Task<IReadOnlyList<StockAlertDemandDto>> DemandAsync(CancellationToken ct = default)
     {
-        var location = options.Value.StockLocationId ?? StockLocations.DefaultId;
+        var suppliers = await OnlineSupply.LocationsAsync(db, options.Value, ct);
         var waiting = await db.Set<StockAlertSubscription>().AsNoTracking().Where(s => s.NotifiedUtc == null)
             .GroupBy(s => s.ProductId).Select(g => new { ProductId = g.Key, N = g.Count() }).OrderByDescending(x => x.N).Take(500).ToListAsync(ct);
         var ids = waiting.Select(w => w.ProductId).ToList();
         var products = await db.Set<Product>().AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => new { p.Id, p.Name, p.Sku }).ToListAsync(ct);
-        var stock = await db.Set<StockLevel>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && l.LocationId == location).ToDictionaryAsync(l => l.ProductId, l => l.Quantity, ct);
+        var stock = await db.Set<StockLevel>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && suppliers.Contains(l.LocationId))
+            .GroupBy(l => l.ProductId).Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity, ct);
         return waiting.Join(products, w => w.ProductId, p => p.Id, (w, p) => new StockAlertDemandDto(p.Id, p.Name, p.Sku, w.N, stock.GetValueOrDefault(p.Id)))
             .OrderByDescending(d => d.Waiting).ThenBy(d => d.Name, StringComparer.Ordinal).ToList();
     }
@@ -140,11 +141,11 @@ internal sealed class StockAlertService(PiranhaCommerceDbContext db, IOptions<Ec
 
 internal static class StockAlerts
 {
-    /// <summary>Whether online orders can take this product now: stock at the location checkout takes from.</summary>
-    public static Task<bool> IsAvailableAsync(PiranhaCommerceDbContext db, EcommerceOptions options, Guid productId, CancellationToken ct)
+    /// <summary>Whether online orders can take this product now: stock at a location that supplies them.</summary>
+    public static async Task<bool> IsAvailableAsync(PiranhaCommerceDbContext db, EcommerceOptions options, Guid productId, CancellationToken ct)
     {
-        var location = options.StockLocationId ?? StockLocations.DefaultId;
-        return db.Set<StockLevel>().AsNoTracking().AnyAsync(l => l.ProductId == productId && l.LocationId == location && l.Quantity > 0, ct);
+        var suppliers = await OnlineSupply.LocationsAsync(db, options, ct);
+        return await db.Set<StockLevel>().AsNoTracking().AnyAsync(l => l.ProductId == productId && suppliers.Contains(l.LocationId) && l.Quantity > 0, ct);
     }
 }
 
@@ -166,13 +167,13 @@ public sealed class StockAlertNotifier(PiranhaCommerceDbContext db, IEmailSender
     public async Task<int> RunOnceAsync(CancellationToken ct = default)
     {
         var o = options.Value;
-        var location = o.StockLocationId ?? StockLocations.DefaultId;
+        var suppliers = await OnlineSupply.LocationsAsync(db, o, ct);
         var now = (time ?? TimeProvider.System).GetUtcNow();
         var stale = now - Lease;
 
         var due = await db.Set<StockAlertSubscription>().AsNoTracking()
             .Where(s => s.NotifiedUtc == null && (s.ClaimedUtc == null || s.ClaimedUtc < stale)
-                && db.Set<StockLevel>().Any(l => l.ProductId == s.ProductId && l.LocationId == location && l.Quantity > 0)
+                && db.Set<StockLevel>().Any(l => l.ProductId == s.ProductId && suppliers.Contains(l.LocationId) && l.Quantity > 0)
                 && db.Set<ProductListing>().Any(l => l.ProductId == s.ProductId && l.Published))
             .OrderBy(s => s.CreatedUtc).ThenBy(s => s.Id).Take(BatchSize).Select(s => new { s.Id, s.ProductId, s.Email, s.UnsubscribeToken }).ToListAsync(ct);
 

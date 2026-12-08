@@ -36,7 +36,7 @@ Each package reads one section under `PiranhaCommerce:`.
 
 - **Currency** (`PiranhaCommerce:Ecommerce:Currency`): one currency per store for now.
 - **Home country** (`PiranhaCommerce:Ecommerce:DefaultCountryCode`): lets price lookups show tax-inclusive prices.
-- **Where stock comes from** (`StockLocationId`): the built-in location when empty.
+- **Where stock comes from:** choose it under Orders > Online supply. `StockLocationId` only applies until you have (the built-in location when empty).
 - **Guest checkout** (`AllowGuestCheckout`): on by default.
 - **Order emails and alerts** (`SendOrderConfirmations`, `SendOrderUpdates`, `SendReviewReplies`, `AlertEmail`, `LowStockAlertLevel`): need an email package.
 - **Housekeeping** (`AbandonedBasketDays`, `UnpaidOrderHours`): decide how long open baskets live and whether unpaid orders expire.

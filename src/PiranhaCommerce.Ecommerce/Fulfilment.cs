@@ -18,6 +18,8 @@ namespace PiranhaCommerce.Ecommerce;
 public class Shipment : Entity
 {
     public Guid OrderId { get; set; }
+    /// <summary>Where it was sent from. Empty for parcels recorded before this was kept. Never shown to the buyer.</summary>
+    public Guid? LocationId { get; set; }
     public DateTimeOffset ShippedUtc { get; set; }
     public string? Carrier { get; set; }
     public string? TrackingNumber { get; set; }
@@ -82,6 +84,12 @@ public sealed class ShipmentInput : IValidatableObject
     /// <summary>The lines in this parcel. Leave out (or empty) to send everything not yet sent.</summary>
     public List<FulfilmentLineInput>? Lines { get; set; }
 
+    /// <summary>
+    /// Where the parcel is sent from. Needed when the lines named were taken from more than one location. Left out with no lines, an order
+    /// split between locations is recorded as one parcel from each.
+    /// </summary>
+    public Guid? LocationId { get; set; }
+
     /// <summary>One of the shop's carriers (<c>/shipping-carriers</c>): its name is used as the carrier, and the tracking link is built from its template and the tracking number unless <see cref="TrackingUrl"/> is given.</summary>
     public Guid? CarrierId { get; set; }
 
@@ -124,6 +132,12 @@ public sealed class ReturnInput : IValidatableObject
     /// <summary>The approved buyer request these goods answer, if any. It is marked Received. Must belong to this order and be Approved.</summary>
     public Guid? ReturnRequestId { get; set; }
 
+    /// <summary>
+    /// Where the goods came back to, for those put back on the shelf. Left out, they go back where they were sent from. Naming anywhere
+    /// else needs the right to adjust stock there.
+    /// </summary>
+    public Guid? LocationId { get; set; }
+
     /// <summary>Include the delivery charge in the suggested refund. Allowed once per order.</summary>
     public bool IncludeShipping { get; set; }
 
@@ -142,7 +156,11 @@ public sealed record ShipmentLineDto(Guid OrderLineId, string Name, string? Sku,
 public sealed record ShipmentSummaryDto(Guid Id, DateTimeOffset ShippedUtc, string? Carrier, string? TrackingNumber, string? TrackingUrl, IReadOnlyList<ShipmentLineDto> Lines);
 
 public sealed record ShipmentDto(
-    Guid Id, Guid OrderId, DateTimeOffset ShippedUtc, string? Carrier, string? TrackingNumber, string? TrackingUrl, string? Actor, IReadOnlyList<ShipmentLineDto> Lines);
+    Guid Id, Guid OrderId, DateTimeOffset ShippedUtc, string? Carrier, string? TrackingNumber, string? TrackingUrl, string? Actor, IReadOnlyList<ShipmentLineDto> Lines,
+    Guid? LocationId = null);
+
+/// <summary>How much of an order line was taken from a location, and how much of that has gone. For staff only.</summary>
+public sealed record AllocationDto(Guid OrderLineId, string Name, string? Sku, Guid LocationId, string LocationCode, string LocationName, int Quantity, int QuantityShipped);
 
 public sealed record ReturnLineDto(Guid OrderLineId, string Name, string? Sku, int Quantity, bool Restocked);
 
@@ -182,6 +200,9 @@ public interface IFulfilmentService
     [RequiresPermission(Permissions.OrdersFulfil)]
     Task<ShipmentDto?> ShipAsync(Guid orderId, ShipmentInput input, string? actor = null, CancellationToken ct = default);
 
+    /// <summary>Which locations the order's stock was taken from. Null when the order does not exist.</summary>
+    Task<IReadOnlyList<AllocationDto>?> ListAllocationsAsync(Guid orderId, CancellationToken ct = default);
+
     /// <summary>Oldest first. Null when the order does not exist.</summary>
     Task<IReadOnlyList<ReturnDto>?> ListReturnsAsync(Guid orderId, CancellationToken ct = default);
 
@@ -204,18 +225,32 @@ internal static class ShipmentQueries
             .Join(db.Set<OrderLine>(), sl => sl.OrderLineId, ol => ol.Id, (sl, ol) => new { sl.ShipmentId, sl.OrderLineId, ol.Name, ol.Sku, sl.Quantity, ol.Position })
             .OrderBy(x => x.Position).ToListAsync(ct);
         return shipments.Select(s => new ShipmentDto(s.Id, s.OrderId, s.ShippedUtc, s.Carrier, s.TrackingNumber, s.TrackingUrl, s.Actor,
-            lines.Where(l => l.ShipmentId == s.Id).Select(l => new ShipmentLineDto(l.OrderLineId, l.Name, l.Sku, l.Quantity)).ToList())).ToList();
+            lines.Where(l => l.ShipmentId == s.Id).Select(l => new ShipmentLineDto(l.OrderLineId, l.Name, l.Sku, l.Quantity)).ToList(), s.LocationId)).ToList();
     }
 
     public static ShipmentSummaryDto Summary(this ShipmentDto s) => new(s.Id, s.ShippedUtc, s.Carrier, s.TrackingNumber, s.TrackingUrl, s.Lines);
 }
 
-internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockService stock, IOptions<EcommerceOptions> options, OrderMailer mailer, IAuditTrail? trail = null, IEventPublisher? events = null) : IFulfilmentService
+internal sealed class FulfilmentService(
+    PiranhaCommerceDbContext db, IStockService stock, IOptions<EcommerceOptions> options, OrderMailer mailer, StaffCaller caller, StaffPermissionService permissions,
+    IAuditTrail? trail = null, IEventPublisher? events = null) : IFulfilmentService
 {
     public async Task<IReadOnlyList<ShipmentDto>?> ListShipmentsAsync(Guid orderId, CancellationToken ct = default)
     {
         if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
         return await ShipmentQueries.ForOrderAsync(db, orderId, ct);
+    }
+
+    public async Task<IReadOnlyList<AllocationDto>?> ListAllocationsAsync(Guid orderId, CancellationToken ct = default)
+    {
+        if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
+        var rows = await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct);
+        var lines = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.Id, ct);
+        var ids = rows.Select(r => r.LocationId).Distinct().ToList();
+        var places = await db.Set<StockLocation>().AsNoTracking().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
+        return rows.OrderBy(r => places[r.LocationId].Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => lines[r.OrderLineId].Position)
+            .Select(r => new AllocationDto(r.OrderLineId, lines[r.OrderLineId].Name, lines[r.OrderLineId].Sku, r.LocationId,
+                places[r.LocationId].Code, places[r.LocationId].Name, r.Quantity, r.QuantityShipped)).ToList();
     }
 
     public async Task<ShipmentDto?> ShipAsync(Guid orderId, ShipmentInput input, string? actor = null, CancellationToken ct = default)
@@ -238,8 +273,7 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
             if (string.IsNullOrWhiteSpace(input.TrackingUrl) && ShippingCarriers.TrackingUrl(carrier.TrackingUrlTemplate, input.TrackingNumber) is { Length: <= 500 } link) input.TrackingUrl = link;
         }
 
-        var shipmentId = Guid.NewGuid(); // fixed outside the retried delegate so a retry can recognise its own success
-        var shipment = new ShipmentBuilder(shipmentId, orderId, input, actor);
+        var parcelIds = new Dictionary<Guid, Guid>(); // by location; kept outside the retried delegate so a retry can recognise its own success
         var strategy = db.Database.CreateExecutionStrategy();
         try
         {
@@ -256,23 +290,35 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
                     if (held == 0) throw new PiranhaCommerceConflictException("The order was changed by someone else. Reload it and try again.");
 
                     var lines = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId).OrderBy(l => l.Position)
-                        .Select(l => new { l.Id, l.Name, l.Quantity, l.QuantityShipped }).ToListAsync(token);
-                    var wanted = shipment.Resolve(lines.Select(l => (l.Id, l.Quantity - l.QuantityShipped)).ToList());
-
-                    foreach (var (lineId, quantity) in wanted)
-                    {
-                        // The guard: only while it keeps shipped within what was bought, so two people cannot both send the last one.
-                        var done = await db.Set<OrderLine>().Where(l => l.Id == lineId && l.OrderId == orderId && l.QuantityShipped + quantity <= l.Quantity)
-                            .ExecuteUpdateAsync(s => s.SetProperty(l => l.QuantityShipped, l => l.QuantityShipped + quantity), token);
-                        if (done == 0) throw new PiranhaCommerceConflictException("That is more than is left to send. Reload the order and check what has already gone.");
-                    }
-
-                    var parcel = shipment.ToEntity(wanted, now);
-                    db.Add(parcel);
+                        .Select(l => new { l.Id, l.Quantity, l.QuantityShipped }).ToListAsync(token);
+                    var allocations = await OnlineSupply.StoreAsync(db, options.Value, orderId, token);
                     var orderNumber = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => o.Number).FirstAsync(token);
-                    events?.Publish(EcommerceEvents.ShipmentCreated, new { shipmentId = parcel.Id, orderId, number = orderNumber, reference = OrderNumbers.Format(orderNumber), lineCount = wanted.Count, carrier = parcel.Carrier, trackingNumber = parcel.TrackingNumber, trackingUrl = parcel.TrackingUrl });
-                    await db.SaveChangesAsync(token);
 
+                    foreach (var (location, wanted) in Parcels(input, lines.Select(l => (l.Id, l.Quantity - l.QuantityShipped)).ToList(), allocations))
+                    {
+                        foreach (var (lineId, quantity) in wanted)
+                        {
+                            // The guards: only while it keeps shipped within what was bought, and within what was taken from here, so two
+                            // people cannot both send the last one.
+                            var done = await db.Set<OrderLine>().Where(l => l.Id == lineId && l.OrderId == orderId && l.QuantityShipped + quantity <= l.Quantity)
+                                .ExecuteUpdateAsync(s => s.SetProperty(l => l.QuantityShipped, l => l.QuantityShipped + quantity), token);
+                            if (done > 0)
+                                done = await db.Set<OrderAllocation>().Where(a => a.OrderLineId == lineId && a.LocationId == location && a.QuantityShipped + quantity <= a.Quantity)
+                                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.QuantityShipped, a => a.QuantityShipped + quantity), token);
+                            if (done == 0) throw new PiranhaCommerceConflictException("That is more than is left to send. Reload the order and check what has already gone.");
+                        }
+
+                        if (!parcelIds.TryGetValue(location, out var parcelId)) parcelIds[location] = parcelId = Guid.NewGuid();
+                        var parcel = new Shipment
+                        {
+                            Id = parcelId, OrderId = orderId, LocationId = location, ShippedUtc = now, Actor = actor,
+                            Carrier = Trimmed(input.Carrier), TrackingNumber = Trimmed(input.TrackingNumber), TrackingUrl = Trimmed(input.TrackingUrl),
+                            Lines = wanted.Select(w => new ShipmentLine { ShipmentId = parcelId, OrderLineId = w.LineId, Quantity = w.Quantity }).ToList(),
+                        };
+                        db.Add(parcel);
+                        events?.Publish(EcommerceEvents.ShipmentCreated, new { shipmentId = parcel.Id, orderId, number = orderNumber, reference = OrderNumbers.Format(orderNumber), lineCount = wanted.Count, carrier = parcel.Carrier, trackingNumber = parcel.TrackingNumber, trackingUrl = parcel.TrackingUrl, locationId = location });
+                    }
+                    await db.SaveChangesAsync(token);
                     // The last item has gone: the order is complete.
                     if (!await db.Set<OrderLine>().AsNoTracking().AnyAsync(l => l.OrderId == orderId && l.QuantityShipped < l.Quantity, token))
                     {
@@ -288,7 +334,11 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
                     }
                     return true;
                 },
-                async token => await db.Set<Shipment>().AsNoTracking().AnyAsync(s => s.Id == shipmentId, token),
+                async token =>
+                {
+                    var ids = parcelIds.Values.ToList();
+                    return await db.Set<Shipment>().AsNoTracking().AnyAsync(s => ids.Contains(s.Id), token);
+                },
                 ct);
         }
         catch (DbUpdateException)
@@ -297,11 +347,56 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
             throw new PiranhaCommerceConflictException("The shipment could not be recorded. Please try again.");
         }
 
-        var recorded = (await ShipmentQueries.ForOrderAsync(db, orderId, ct)).First(s => s.Id == shipmentId);
-        await mailer.ShippedAsync(orderId, recorded, ct); // after the commit; cannot fail the shipment
-        return recorded;
+        var recorded = (await ShipmentQueries.ForOrderAsync(db, orderId, ct)).Where(s => parcelIds.ContainsValue(s.Id)).ToList();
+        foreach (var parcel in recorded) await mailer.ShippedAsync(orderId, parcel, ct); // after the commit; cannot fail the shipment
+        return recorded[0];
     }
 
+    private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Turns what the caller asked to send into parcels: for each location, the lines and quantities leaving it.</summary>
+    private static List<(Guid Location, List<(Guid LineId, int Quantity)> Lines)> Parcels(
+        ShipmentInput input, List<(Guid Id, int Remaining)> remaining, List<OrderAllocation> allocations)
+    {
+        var unsent = allocations.Where(a => a.QuantityShipped < a.Quantity).ToList();
+        var named = input.Lines is { Count: > 0 } ? input.Lines : null;
+        if (named is not null)
+        {
+            if (named.Select(l => l.OrderLineId).Distinct().Count() != named.Count)
+                throw new PiranhaCommerceValidationException(nameof(ShipmentInput.Lines), "List each item once.");
+            foreach (var l in named)
+            {
+                var line = remaining.FirstOrDefault(r => r.Id == l.OrderLineId);
+                if (line.Id == Guid.Empty) throw new PiranhaCommerceValidationException(nameof(ShipmentInput.Lines), "One of those items is not on this order.");
+                if (l.Quantity > line.Remaining) throw new PiranhaCommerceConflictException($"Only {line.Remaining} of that item is left to send.");
+            }
+        }
+        else if (remaining.All(r => r.Remaining <= 0)) throw new PiranhaCommerceConflictException("Everything on this order has already been sent.");
+
+        int At(Guid line, Guid location) => unsent.Where(a => a.OrderLineId == line && a.LocationId == location).Sum(a => a.Quantity - a.QuantityShipped);
+
+        // With no location named and nothing picked out, everything goes: one parcel from each location.
+        if (named is null && input.LocationId is null)
+            return unsent.GroupBy(a => a.LocationId)
+                .Select(g => (g.Key, g.Select(a => (a.OrderLineId, a.Quantity - a.QuantityShipped)).ToList())).ToList();
+
+        Guid from;
+        if (input.LocationId is { } chosen) from = chosen;
+        else
+        {
+            var possible = unsent.Select(a => a.LocationId).Distinct().Where(l => named!.All(n => At(n.OrderLineId, l) >= n.Quantity)).ToList();
+            from = possible.Count == 1 ? possible[0]
+                : throw new PiranhaCommerceValidationException(nameof(ShipmentInput.LocationId), "These items were taken from more than one location. Say which one this parcel leaves from.");
+        }
+
+        var wanted = named is null
+            ? unsent.Where(a => a.LocationId == from).Select(a => (a.OrderLineId, a.Quantity - a.QuantityShipped)).ToList()
+            : named.Select(n => (n.OrderLineId, n.Quantity)).ToList();
+        if (wanted.Count == 0) throw new PiranhaCommerceConflictException("There is nothing left to send from that location.");
+        foreach (var (line, quantity) in wanted)
+            if (quantity > At(line, from)) throw new PiranhaCommerceConflictException($"Only {At(line, from)} of that item is left to send from that location.");
+        return [(from, wanted)];
+    }
     public async Task<IReadOnlyList<ReturnDto>?> ListReturnsAsync(Guid orderId, CancellationToken ct = default)
     {
         if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
@@ -324,10 +419,26 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
         var order = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Number, o.ShippingTotal, o.ShippingTax }).FirstOrDefaultAsync(ct);
         if (order is null) return null;
 
-        var locationId = options.Value.StockLocationId ?? StockLocations.DefaultId;
+        // Where goods can go back: places that still hold stock. By default each goes back where it was sent from.
+        var holding = (await db.Set<StockLocation>().AsNoTracking().Where(l => l.Active && l.HoldsStock).Select(l => l.Id).ToListAsync(ct)).ToHashSet();
+        if (input.LocationId is { } named && !holding.Contains(named))
+            throw new PiranhaCommerceValidationException(nameof(ReturnInput.LocationId), "Choose a location that is active and holds stock.");
+        var otherwise = (await OnlineSupply.LocationsAsync(db, options.Value, ct))[0];
+        var sent = (await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct)).Where(a => a.QuantityShipped > 0).OrderBy(a => a.LocationId).ToList();
+        Guid Home(Guid location) => input.LocationId ?? (holding.Contains(location) ? location : otherwise);
+
         var ownLines = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId).Select(l => new { l.Id, l.ProductId }).ToListAsync(ct);
-        var restockProducts = input.Lines.Where(l => l.Restock).Join(ownLines, l => l.OrderLineId, o => o.Id, (l, o) => o.ProductId).Distinct().ToList();
-        if (restockProducts.Count > 0) await stock.EnsureLevelsAsync(restockProducts, locationId, ct); // before the transaction
+        var restocking = input.Lines.Where(l => l.Restock).Join(ownLines, l => l.OrderLineId, o => o.Id, (l, o) => o).ToList();
+
+        // Sending goods somewhere they did not come from adds stock there, which is a stock right at that location.
+        if (input.LocationId is { } elsewhere && caller.UserId is { } who
+            && restocking.Any(l => !sent.Any(a => a.OrderLineId == l.Id) || sent.Any(a => a.OrderLineId == l.Id && a.LocationId != elsewhere))
+            && !(await permissions.ForUserAsync(who, ct)).HasAt(Permissions.StockAdjust, elsewhere))
+            throw new PiranhaCommerceForbiddenException("You cannot adjust stock at that location. Leave the goods to go back where they were sent from.");
+
+        foreach (var place in restocking.SelectMany(l => sent.Where(a => a.OrderLineId == l.Id).Select(a => Home(a.LocationId)).Append(input.LocationId ?? otherwise)
+                     .Select(location => (location, l.ProductId))).Distinct().GroupBy(x => x.location))
+            await stock.EnsureLevelsAsync(place.Select(x => x.ProductId), place.Key, ct); // before the transaction
 
         var returnId = Guid.NewGuid();
         var reference = OrderNumbers.Format(order.Number);
@@ -363,7 +474,22 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
 
                         suggested += RefundSuggestion.ForLine(line.LineTotal, line.DiscountAmount, line.TaxAmount, line.Quantity, line.QuantityReturned, item.Quantity);
                         returnLines.Add(new OrderReturnLine { OrderReturnId = returnId, OrderLineId = line.Id, Quantity = item.Quantity, Restocked = item.Restock });
-                        if (item.Restock) stockChanges.Add(new StockChange(line.ProductId, item.Quantity, "Returned", reference, "\"" + line.Name + "\""));
+                        if (item.Restock)
+                        {
+                            // Earlier returns are counted off the locations first, so none gets back more than it sent.
+                            var skip = line.QuantityReturned;
+                            var left = item.Quantity;
+                            foreach (var from in sent.Where(a => a.OrderLineId == line.Id))
+                            {
+                                var skipped = Math.Min(skip, from.QuantityShipped);
+                                skip -= skipped;
+                                var back = Math.Min(left, from.QuantityShipped - skipped);
+                                if (back <= 0) continue;
+                                stockChanges.Add(new StockChange(line.ProductId, back, "Returned", reference, "\"" + line.Name + "\"", Home(from.LocationId)));
+                                left -= back;
+                            }
+                            if (left > 0) stockChanges.Add(new StockChange(line.ProductId, left, "Returned", reference, "\"" + line.Name + "\"", input.LocationId ?? otherwise));
+                        }
                     }
 
                     if (input.ReturnRequestId is { } requestId)
@@ -385,11 +511,12 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
                     db.Add(new OrderReturn
                     {
                         Id = returnId, OrderId = orderId, CreatedUtc = now, Reason = input.Reason.Trim(),
-                        Note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim(), Actor = actor, LocationId = locationId,
+                        Note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim(), Actor = actor,
+                        LocationId = input.LocationId ?? stockChanges.FirstOrDefault()?.LocationId ?? otherwise,
                         SuggestedRefund = suggested, ShippingIncluded = input.IncludeShipping, Lines = returnLines,
                     });
                     if (stockChanges.Count > 0)
-                        await stock.ApplyInTransactionAsync(stockChanges, locationId, allowNegative: true, actor, token);
+                        await stock.ApplyInTransactionAsync(stockChanges, otherwise, allowNegative: true, actor, token);
                     await db.SaveChangesAsync(token);
                     return true;
                 },
@@ -403,38 +530,5 @@ internal sealed class FulfilmentService(PiranhaCommerceDbContext db, IStockServi
         }
 
         return (await ListReturnsAsync(orderId, ct))!.First(r => r.Id == returnId);
-    }
-
-    /// <summary>Turns what the caller asked to send into (line, quantity) pairs, against what is really left to send.</summary>
-    private sealed class ShipmentBuilder(Guid id, Guid orderId, ShipmentInput input, string? actor)
-    {
-        public IReadOnlyList<(Guid LineId, int Quantity)> Resolve(IReadOnlyList<(Guid Id, int Remaining)> remaining)
-        {
-            if (input.Lines is null or { Count: 0 })
-            {
-                var all = remaining.Where(r => r.Remaining > 0).Select(r => (r.Id, r.Remaining)).ToList();
-                if (all.Count == 0) throw new PiranhaCommerceConflictException("Everything on this order has already been sent.");
-                return all;
-            }
-            if (input.Lines.Select(l => l.OrderLineId).Distinct().Count() != input.Lines.Count)
-                throw new PiranhaCommerceValidationException(nameof(ShipmentInput.Lines), "List each item once.");
-            foreach (var l in input.Lines)
-            {
-                var line = remaining.FirstOrDefault(r => r.Id == l.OrderLineId);
-                if (line.Id == Guid.Empty) throw new PiranhaCommerceValidationException(nameof(ShipmentInput.Lines), "One of those items is not on this order.");
-                if (l.Quantity > line.Remaining)
-                    throw new PiranhaCommerceConflictException($"Only {line.Remaining} of that item is left to send.");
-            }
-            return input.Lines.Select(l => (l.OrderLineId, l.Quantity)).ToList();
-        }
-
-        public Shipment ToEntity(IReadOnlyList<(Guid LineId, int Quantity)> lines, DateTimeOffset at) => new()
-        {
-            Id = id, OrderId = orderId, ShippedUtc = at, Actor = actor,
-            Carrier = Clean(input.Carrier), TrackingNumber = Clean(input.TrackingNumber), TrackingUrl = Clean(input.TrackingUrl),
-            Lines = lines.Select(l => new ShipmentLine { ShipmentId = id, OrderLineId = l.LineId, Quantity = l.Quantity }).ToList(),
-        };
-
-        private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     }
 }

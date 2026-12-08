@@ -61,7 +61,7 @@ A shopper asks to be emailed when a sold-out product can be bought again. It wor
 - An address can wait for at most 25 products.
 - Asking for something that can be bought now is refused.
 
-**Sending.** A background check emails each waiting person once the product is published and has stock at the location online orders take from (`StockLocationId`).
+**Sending.** A background check emails each waiting person once the product is published and has stock at a location that [supplies online orders](catalogue.md#locations-that-supply-online-orders).
 
 - It runs every `PiranhaCommerce:Ecommerce:StockAlertPollSeconds` (default 300; `0` turns it off), or call `IStockAlertNotifier.RunOnceAsync` from your own scheduler.
 - Each request is claimed before sending, so several running copies never both send.
@@ -85,7 +85,7 @@ A signed-in shopper saves products (a simple product or one chosen variant) to c
 - the price this shopper pays now (a sale or group price included, as on the product page), the regular price, and the price when it was saved,
 - its `slug` and main picture,
 - whether it is still on sale (`published`), and
-- whether it can be bought now (`available`: on sale and in stock where online orders take it from).
+- whether it can be bought now (`available`: on sale and in stock at a location that supplies online orders).
 
 A list is private to its owner, exported with the customer and deleted when they are erased.
 
