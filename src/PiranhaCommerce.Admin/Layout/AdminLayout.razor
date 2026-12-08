@@ -10,10 +10,7 @@
             <AuthorizeView>
                 <Authorized>
                     <div class="pc-account-row">
-                        <NavLink class="pc-account" href="/admin/account/security">
-                            <span class="pc-avatar" aria-hidden="true">@Initial(context.User.Identity?.Name)</span>
-                            <span class="pc-account-name"><span title="@context.User.Identity?.Name">@context.User.Identity?.Name</span><small>My account</small></span>
-                        </NavLink>
+                        <PiranhaCommerce.Admin.Components.AccountLink />
                         <form method="post" action="/admin/logout"><button type="submit" class="pc-signout" aria-label="Sign out" data-tip="Sign out">@PiranhaCommerce.Admin.Components.AdminIcons.Svg("sign-out")</button></form>
                     </div>
                 </Authorized>
@@ -24,6 +21,3 @@
     <main class="pc-main" id="main" tabindex="-1">@Body</main>
 </div>
 
-@code {
-    private static string Initial(string? name) => string.IsNullOrEmpty(name) ? "?" : name[..1].ToUpperInvariant();
-}

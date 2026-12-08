@@ -13,6 +13,7 @@ This guide covers who on your team can do what. Every member of staff has one or
 - **No role means nothing.** Someone with no role can sign in but sees no menu and every page says they are not allowed. This is deliberate: new staff start with nothing.
 - **A role with people in it cannot be deleted.** Move them first.
 - **There is always an administrator.** The last active administrator cannot be switched off, removed or demoted. Nobody can switch their own account off, or change their own roles in a way that stops them managing staff: another person who manages staff has to do it.
+- **Only an administrator touches administrators.** Managing staff does not let someone give or take away the Administrator role, change an administrator's details, password, two-factor or locations, or make, change or revoke an API key that holds the role.
 
 Changes take effect within seconds, without the person signing in again, because permissions are looked up from the database on each request and never stored in the sign-in token. Switching someone off cuts them off at once.
 
@@ -59,6 +60,13 @@ Two-factor sign-in is **compulsory for all staff, whatever their role**. The fir
 - **For local development** set `PiranhaCommerce:Staff:RequireTwoFactor` to `false` (the sample's `appsettings.Development.json` does). Leave it on everywhere else; it is on by default.
 - **A lost phone:** use a recovery code, or ask an administrator to open you on **Staff > People** and choose **Reset two-factor**. That discards the old key and recovery codes and records the reset in the audit log. At your next sign-in you set it up again on the new phone. An administrator can never see or set anyone's codes.
 - **Shoppers** cannot use it yet.
+
+## Passwords
+
+- **Your own:** choose **My account** at the foot of the menu, then **Change your password**. It asks for your current one.
+- **A forgotten one:** someone who manages staff opens you on **Staff > People**, sets a new password and tells you what it is. That also lifts a lockout. There is no "forgot my password" email for staff.
+- **Sign-ins already open** are not ended at once by a new password: they lapse within about half an hour, and a page left open can last longer. To cut someone off immediately, switch them off.
+- Both are recorded in the audit log, never with the password itself.
 
 ## API keys
 

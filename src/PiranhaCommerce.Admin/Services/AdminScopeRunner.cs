@@ -19,8 +19,10 @@ public sealed class AdminScopeRunner(IServiceScopeFactory scopes, Authentication
         // Tell the audit log (when installed) who is making the change: always the signed-in user, never something from a form.
         if (scope.ServiceProvider.GetService<AuditActor>() is { } actor) actor.Name = await auth.GetActorAsync();
         var user = (await auth.GetAuthenticationStateAsync()).User;
-        scope.ServiceProvider.GetRequiredService<StaffCaller>().UserId = StaffPermissionService.UserId(user);
         var access = await permissions.GetAsync(user);
+        var caller = scope.ServiceProvider.GetRequiredService<StaffCaller>();
+        caller.UserId = StaffPermissionService.UserId(user);
+        caller.IsAdministrator = access.IsAdministrator;
         return await operation(PermissionGuard.Wrap(scope.ServiceProvider.GetRequiredService<TService>(), access));
     }
 

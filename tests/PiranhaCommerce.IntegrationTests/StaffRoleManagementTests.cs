@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Core.Identity;
@@ -185,6 +186,45 @@ public class StaffRoleManagementTests(PiranhaCommerceFactory factory) : IClassFi
         Assert.True((await users.CreateAsync(key)).Succeeded);
         Assert.Null(await WithServiceAsync(s => s.GetStaffAsync(key.Id)));
         Assert.Null(await WithServiceAsync(s => s.UpdateStaffAsync(key.Id, new StaffUserUpdate(Unique("k") + "@test.local", null, [], true))));
+    }
+
+    [Fact]
+    public async Task Managing_staff_does_not_reach_administrators()
+    {
+        var manager = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
+        var other = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
+        var boss = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
+        await WithServiceAsync(s => s.SetRolesAsync(boss.UserId, [PiranhaCommerceRoles.Administrator]));
+
+        async Task RefusedAsync<TService>(Func<TService, Task> action) where TService : notnull
+        {
+            using var scope = factory.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<StaffCaller>().UserId = manager.UserId; // not an administrator
+            await Assert.ThrowsAsync<PiranhaCommerceForbiddenException>(() => action(scope.ServiceProvider.GetRequiredService<TService>()));
+        }
+
+        // Nobody can be made an administrator...
+        string[] admin = [PiranhaCommerceRoles.Administrator];
+        await RefusedAsync<IStaffAdminService>(s => s.SetRolesAsync(other.UserId, admin));
+        await RefusedAsync<IStaffAdminService>(s => s.SetRolesAsync(manager.UserId, [manager.Role, .. admin]));
+        await RefusedAsync<IStaffAdminService>(s => s.UpdateStaffAsync(other.UserId, new StaffUserUpdate(other.Email, null, admin, true)));
+        await RefusedAsync<IStaffAdminService>(s => s.CreateStaffAsync(new StaffUserInput(Unique("new") + "@test.local", null, "Sneaky-Passw0rd!", admin)));
+        await RefusedAsync<IApiKeyService>(s => s.CreateAsync(new ApiKeyInput("Sneaky", admin)));
+        // ...and an administrator cannot be changed.
+        await RefusedAsync<IStaffAdminService>(s => s.SetRolesAsync(boss.UserId, []));
+        await RefusedAsync<IStaffAdminService>(s => s.SetActiveAsync(boss.UserId, false));
+        await RefusedAsync<IStaffAdminService>(s => s.SetPasswordAsync(boss.UserId, "Taken-over-Passw0rd!"));
+        await RefusedAsync<IStaffAdminService>(s => s.UpdateStaffAsync(boss.UserId, new StaffUserUpdate(Unique("mine") + "@test.local", null, admin, true)));
+        var key = await factory.Services.CreateScope().ServiceProvider.GetRequiredService<IApiKeyService>().CreateAsync(new ApiKeyInput("Theirs", admin));
+        await RefusedAsync<IApiKeyService>(s => s.RevokeAsync(key.Key.Id));
+        await RefusedAsync<IApiKeyService>(s => s.SetRolesAsync(key.Key.Id, []));
+
+        var client = await factory.CreateAuthenticatedApiClientAsync(manager.Email, manager.Password);
+        var limit = await client.PutAsJsonAsync($"/api/v1/staff/{boss.UserId}/locations", new { locationIds = Array.Empty<Guid>() });
+        Assert.Equal(HttpStatusCode.Forbidden, limit.StatusCode);
+
+        Assert.True((await WithServiceAsync(s => s.GetStaffAsync(boss.UserId)))!.IsAdministrator);
+        await WithServiceAsync(s => s.SetRolesAsync(boss.UserId, [])); // leave no extra administrator behind for other tests
     }
 
     [Fact]

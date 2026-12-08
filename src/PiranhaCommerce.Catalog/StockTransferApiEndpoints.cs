@@ -56,7 +56,11 @@ internal sealed class StockTransferApiEndpoints : IApiEndpointContributor
         // Which locations a staff user is limited to. No rows for a user means they can act anywhere.
         var staff = api.MapGroup("/staff").WithTags("Staff locations").RequirePermission(Permissions.StaffManage);
         staff.MapGet("/locations", async (IStaffLocationService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
-        staff.MapPut("/{userId:guid}/locations", async (Guid userId, StaffLocationsInput input, IStaffLocationService svc, CancellationToken ct) =>
-                await svc.SetAsync(userId, input.LocationIds, ct) is { } u ? Results.Ok(u) : Results.NotFound());
+        staff.MapPut("/{userId:guid}/locations", async (Guid userId, StaffLocationsInput input, IStaffLocationService svc, ClaimsPrincipal user, StaffPermissionService permissions, StaffCaller caller, CancellationToken ct) =>
+        {
+            caller.UserId = StaffPermissionService.UserId(user);
+            caller.IsAdministrator = (await permissions.GetAsync(user, ct)).IsAdministrator;
+            return await svc.SetAsync(userId, input.LocationIds, ct) is { } u ? Results.Ok(u) : Results.NotFound();
+        });
     }
 }

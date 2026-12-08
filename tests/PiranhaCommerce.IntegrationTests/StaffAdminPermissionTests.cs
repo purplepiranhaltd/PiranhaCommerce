@@ -253,7 +253,7 @@ public partial class StaffAdminPermissionTests(PiranhaCommerceFactory factory) :
         "IGatewayService.HandleWebhookAsync", "IWebhookDispatcher.DispatchDueAsync", "IWebhookDispatcher.PurgeAsync", "IStockService.EnsureLevelsAsync",
         "IStockService.ApplyInTransactionAsync",
         // the signed-in person looks after their own sign-in security; the page passes their own id
-        "IStaffSecurityService.BeginSetupAsync", "IStaffSecurityService.ConfirmSetupAsync", "IStaffSecurityService.DisableAsync", "IStaffSecurityService.NewRecoveryCodesAsync",
+        "IStaffSecurityService.BeginSetupAsync", "IStaffSecurityService.ConfirmSetupAsync", "IStaffSecurityService.DisableAsync", "IStaffSecurityService.NewRecoveryCodesAsync", "IStaffSecurityService.ChangePasswordAsync",
         // the sample plugin guards this one with its own permission on the interface method (see the next test)
     ];
 

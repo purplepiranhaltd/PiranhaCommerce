@@ -11,7 +11,8 @@ internal sealed class ApiKeyService(
     PiranhaCommerceDbContext db,
     UserManager<PiranhaCommerceUser> users,
     RoleManager<PiranhaCommerceRole> roles,
-    StaffPermissionService permissions) : IApiKeyService, IApiKeyAuthenticator
+    StaffPermissionService permissions,
+    StaffCaller caller) : IApiKeyService, IApiKeyAuthenticator
 {
     // The last-used time is only written this often, so a busy integration does not write on every call.
     private static readonly TimeSpan UsedGranularity = TimeSpan.FromMinutes(5);
@@ -34,6 +35,7 @@ internal sealed class ApiKeyService(
         var chosen = new List<string>();
         foreach (var r in (input.Roles ?? []).Distinct(StringComparer.Ordinal))
             chosen.Add((await roles.FindByNameAsync(r))?.Name ?? throw new PiranhaCommerceValidationException(nameof(input.Roles), $"There is no role called \"{r}\"."));
+        caller.EnsureMayManage(chosen.Contains(PiranhaCommerceRoles.Administrator));
 
         var prefix = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
         var secret = $"{ApiKeyFormat.Marker}{prefix}_{Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant()}";
@@ -60,6 +62,7 @@ internal sealed class ApiKeyService(
         foreach (var r in roleNames.Distinct(StringComparer.Ordinal))
             chosen.Add((await roles.FindByNameAsync(r))?.Name ?? throw new PiranhaCommerceValidationException(nameof(roleNames), $"There is no role called \"{r}\"."));
         var current = await users.GetRolesAsync(user);
+        caller.EnsureMayManage(current.Contains(PiranhaCommerceRoles.Administrator) || chosen.Contains(PiranhaCommerceRoles.Administrator));
         if (current.Except(chosen).ToList() is { Count: > 0 } remove) await users.RemoveFromRolesAsync(user, remove);
         if (chosen.Except(current).ToList() is { Count: > 0 } add) await users.AddToRolesAsync(user, add);
         permissions.Invalidate();
@@ -70,6 +73,7 @@ internal sealed class ApiKeyService(
     {
         var key = await db.Set<ApiKey>().FirstOrDefaultAsync(k => k.Id == id, ct);
         if (key is null) return false;
+        if (await users.FindByIdAsync(key.UserId.ToString()) is { } account) caller.EnsureMayManage(await users.IsInRoleAsync(account, PiranhaCommerceRoles.Administrator));
         if (key.RevokedUtc is null)
         {
             key.RevokedUtc = DateTimeOffset.UtcNow;

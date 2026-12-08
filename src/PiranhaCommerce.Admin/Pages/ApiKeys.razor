@@ -41,7 +41,7 @@ else
                 <td>@(k.LastUsedUtc is null ? "Never" : k.LastUsedUtc.Value.ToString("dd MMM yyyy HH:mm") + " UTC")</td>
                 <td>@(k.ExpiresUtc is null ? "Never" : k.ExpiresUtc.Value.ToString("dd MMM yyyy"))</td>
                 <td class="actions">
-                    @if (k.RevokedUtc is null)
+                    @if (k.RevokedUtc is null && (_iAmAdministrator || !k.Roles.Contains(PiranhaCommerceRoles.Administrator)))
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="staff.manage">
                             <ConfirmRowButton Icon="ban" Label="Revoke" Item="k.Id" OnConfirm="() => RevokeAsync(k)" />
@@ -63,7 +63,7 @@ else
         @foreach (var r in _roles)
         {
             <label style="display:inline-block;margin-right:1rem">
-                <input type="checkbox" checked="@_chosen.Contains(r.Name)" @onchange="e => Toggle(r.Name, (bool)e.Value!)" /> @r.Name
+                <input type="checkbox" checked="@_chosen.Contains(r.Name)" disabled="@(r.IsAdministrator && !_iAmAdministrator)" @onchange="e => Toggle(r.Name, (bool)e.Value!)" /> @r.Name
             </label>
         }
         <p class="pc-muted">Give a key the least it needs. Administrator lets it do everything.</p>
@@ -79,6 +79,7 @@ else
     private readonly HashSet<string> _chosen = [];
     private string? _error, _secret, _name;
     private DateTime? _expires;
+    private bool _iAmAdministrator;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -86,6 +87,7 @@ else
     {
         try
         {
+            _iAmAdministrator = await Scope.CanAsync(Permissions.Administrator);
             _keys = await Scope.RunAsync<IApiKeyService, IReadOnlyList<ApiKeyDto>>(s => s.ListAsync());
             _roles = await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffRoleDto>>(s => s.ListRolesAsync());
         }

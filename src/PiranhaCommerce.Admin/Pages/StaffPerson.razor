@@ -21,6 +21,13 @@ else if (_roles is null)
     if (_error is not null) { <p class="pc-error" role="alert">@_error</p> }
     else { <p class="pc-muted">Loading...</p> }
 }
+else if (Locked)
+{
+    <div class="pc-card">
+        <p><strong>@_person!.Email</strong> @_person.DisplayName</p>
+        <p>This person is an administrator, so only an administrator can change them.</p>
+    </div>
+}
 else
 {
     <div class="pc-card">
@@ -28,7 +35,7 @@ else
         @if (_message is not null) { <p role="status">@_message</p> }
 
         <label>Email <input type="email" @bind="_email" autocomplete="off" /></label>
-        @if (IsMe) { <p class="pc-muted">This is what you sign in with. If you change it, use the new address from then on.</p> }
+        @if (IsMe) { <p class="pc-muted">This is what you sign in with. If you change it, you will be asked to sign in again before long, with the new address.</p> }
         <label>Name <input @bind="_name" maxlength="100" /></label>
         @if (IsNew)
         {
@@ -40,9 +47,10 @@ else
             @foreach (var r in _roles)
             {
                 <label style="display:block">
-                    <input type="checkbox" checked="@_chosen.Contains(r.Name)" @onchange="e => Tick(r.Name, (bool)e.Value!)" /> @r.Name
+                    <input type="checkbox" checked="@_chosen.Contains(r.Name)" disabled="@(r.IsAdministrator && !_iAmAdministrator)" @onchange="e => Tick(r.Name, (bool)e.Value!)" /> @r.Name
                 </label>
             }
+            @if (!_iAmAdministrator) { <p class="pc-muted">Only an administrator can give the Administrator role.</p> }
         </fieldset>
 
         @if (!IsNew)
@@ -53,6 +61,25 @@ else
 
         <p><button @onclick="SaveAsync" disabled="@_busy">@(IsNew ? "Add person" : "Save")</button></p>
     </div>
+
+    @if (!IsNew)
+    {
+        <div class="pc-card">
+            <h2 style="margin-top:0">Password</h2>
+            @if (IsMe)
+            {
+                <p><a href="/admin/account/password">Change your password</a> under My account.</p>
+            }
+            else
+            {
+                <p>Set a new one if they have forgotten theirs, and tell them what it is. This also unlocks an account locked by too many wrong tries.</p>
+                @if (_passwordError is not null) { <p class="pc-error" role="alert">@_passwordError</p> }
+                @if (_passwordMessage is not null) { <p role="status">@_passwordMessage</p> }
+                <label>New password <input type="password" @bind="_newPassword" autocomplete="new-password" /></label>
+                <p><button class="secondary" @onclick="SetPasswordAsync" disabled="@_busy">Set password</button></p>
+            }
+        </div>
+    }
 
     @if (_person is { TwoFactorEnabled: true })
     {
@@ -76,11 +103,13 @@ else
 
     private bool IsNew => Id is null;
     private bool IsMe => Id is not null && Id == _me;
+    private bool Locked => _person is { IsAdministrator: true } && !_iAmAdministrator;
+    private bool _iAmAdministrator;
 
     private IReadOnlyList<StaffRoleDto>? _roles;
     private StaffUserDto? _person;
     private Guid? _me;
-    private string? _email, _name, _password, _error, _message;
+    private string? _email, _name, _password, _error, _message, _newPassword, _passwordError, _passwordMessage;
     private bool _active = true, _notFound, _busy, _askingReset;
     private readonly HashSet<string> _chosen = [];
 
@@ -89,6 +118,7 @@ else
         _me = StaffPermissionService.UserId((await Auth.GetAuthenticationStateAsync()).User);
         try
         {
+            _iAmAdministrator = await Scope.CanAsync(Permissions.Administrator);
             if (Id is { } id)
             {
                 var person = await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.GetStaffAsync(id));
@@ -135,6 +165,21 @@ else
         Show(saved);
         _message = "Saved.";
     });
+
+    private async Task SetPasswordAsync()
+    {
+        _passwordError = _passwordMessage = null;
+        _busy = true;
+        try
+        {
+            var done = await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.SetPasswordAsync(Id!.Value, _newPassword ?? ""));
+            if (done is null) { _notFound = true; return; }
+            _newPassword = null;
+            _passwordMessage = "The new password is set.";
+        }
+        catch (Exception ex) { _passwordError = Describe(ex); }
+        finally { _busy = false; }
+    }
 
     private Task ResetTwoFactorAsync()
     {

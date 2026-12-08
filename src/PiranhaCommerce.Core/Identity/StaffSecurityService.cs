@@ -14,12 +14,18 @@ public sealed record TwoFactorStatus(bool Enabled, int RecoveryCodesLeft, bool R
 public sealed record TwoFactorSetup(string SharedKey, string Uri);
 
 /// <summary>
-/// Two-factor sign-in for the person who is signed in, using an authenticator app. Every method acts on the person it is given, so the admin page passes
-/// the signed-in user's own id and nobody sets up or turns off someone else's. (A lost phone is dealt with by an administrator through
-/// <see cref="IStaffAdminService.ResetTwoFactorAsync"/>.)
+/// The signed-in person's own password and two-factor sign-in (with an authenticator app). Every method acts on the person it is given, so the admin passes
+/// the signed-in user's own id and nobody changes someone else's. (A forgotten password or lost phone is dealt with by an administrator through
+/// <see cref="IStaffAdminService.SetPasswordAsync"/> and <see cref="IStaffAdminService.ResetTwoFactorAsync"/>.)
 /// </summary>
 public interface IStaffSecurityService
 {
+    /// <summary>
+    /// Changes the password. Needs the current one, so someone at an unlocked screen cannot do it; a wrong one counts towards the lockout.
+    /// The caller must renew the person's own sign-in afterwards, because their other sign-ins are marked out of date.
+    /// </summary>
+    Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CancellationToken ct = default);
+
     Task<TwoFactorStatus> GetStatusAsync(Guid userId, CancellationToken ct = default);
 
     /// <summary>Starts setup: makes a key to put in the app. Nothing changes for sign-in until <see cref="ConfirmSetupAsync"/> succeeds.</summary>
@@ -39,6 +45,21 @@ internal sealed class StaffSecurityService(UserManager<PiranhaCommerceUser> user
 {
     private const string Issuer = "PiranhaCommerce";
     private const int RecoveryCodeCount = 10;
+
+    public async Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CancellationToken ct = default)
+    {
+        var user = await FindAsync(userId);
+        if (await users.IsLockedOutAsync(user)) throw new PiranhaCommerceConflictException("Your account is locked for a while after too many wrong tries. Try again later.");
+        if (!await users.CheckPasswordAsync(user, currentPassword ?? ""))
+        {
+            await users.AccessFailedAsync(user);
+            throw new PiranhaCommerceValidationException("CurrentPassword", "Your current password is not right.");
+        }
+        var result = await users.ChangePasswordAsync(user, currentPassword!, newPassword ?? "");
+        if (!result.Succeeded) throw new PiranhaCommerceValidationException("NewPassword", string.Join(" ", result.Errors.Select(e => e.Description)));
+        await users.ResetAccessFailedCountAsync(user);
+        await RecordAsync(user, "password changed", "Password", null, "Changed", ct);
+    }
 
     public async Task<TwoFactorStatus> GetStatusAsync(Guid userId, CancellationToken ct = default)
     {

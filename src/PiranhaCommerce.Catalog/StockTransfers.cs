@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using PiranhaCommerce.Core.Audit;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PiranhaCommerce.Core.Domain;
@@ -141,7 +142,7 @@ public interface IStaffLocationService
     Task<bool> CanActAtAsync(Guid? userId, Guid locationId, CancellationToken ct = default);
 }
 
-internal sealed class StaffLocationService(PiranhaCommerceDbContext db) : IStaffLocationService
+internal sealed class StaffLocationService(PiranhaCommerceDbContext db, StaffCaller caller, UserManager<PiranhaCommerceUser> accounts) : IStaffLocationService
 {
     public async Task<IReadOnlyList<StaffLocationsDto>> ListAsync(CancellationToken ct = default)
     {
@@ -154,6 +155,7 @@ internal sealed class StaffLocationService(PiranhaCommerceDbContext db) : IStaff
     {
         var user = await db.Set<PiranhaCommerceUser>().AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.Id, u.Email, u.DisplayName, u.Active }).FirstOrDefaultAsync(ct);
         if (user is null) return null;
+        if (await accounts.FindByIdAsync(userId.ToString()) is { } target) caller.EnsureMayManage(await accounts.IsInRoleAsync(target, PiranhaCommerceRoles.Administrator));
         var wanted = locationIds.Distinct().ToList();
         var known = await db.Set<StockLocation>().AsNoTracking().Where(l => wanted.Contains(l.Id)).Select(l => l.Id).ToListAsync(ct);
         if (known.Count != wanted.Count) throw new PiranhaCommerceValidationException("locationIds", "One of those locations does not exist.");

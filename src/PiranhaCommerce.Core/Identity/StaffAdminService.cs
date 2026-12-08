@@ -28,6 +28,19 @@ public sealed record StaffUserUpdate(string Email, string? DisplayName, IReadOnl
 public sealed class StaffCaller
 {
     public Guid? UserId { get; set; }
+
+    /// <summary>Whether that person holds the Administrator role.</summary>
+    public bool IsAdministrator { get; set; }
+
+    /// <summary>
+    /// Only an administrator may give or take away the Administrator role, or change an administrator's account (or an API key that holds
+    /// the role). Call this when a change would do any of those; <paramref name="involvesAdministrator"/> says whether it does.
+    /// </summary>
+    public void EnsureMayManage(bool involvesAdministrator)
+    {
+        if (involvesAdministrator && UserId is not null && !IsAdministrator)
+            throw new PiranhaCommerceForbiddenException("Only an administrator can do that, because it involves the Administrator role.");
+    }
 }
 
 /// <summary>Staff, their roles and what each role may do. The admin and the API both use it, so both keep the same rules.</summary>
@@ -69,6 +82,13 @@ public interface IStaffAdminService
     /// </summary>
     [RequiresPermission(Permissions.StaffManage)]
     Task<StaffUserDto?> SetRolesAsync(Guid userId, IReadOnlyList<string> roles, CancellationToken ct = default);
+
+    /// <summary>
+    /// Gives someone else a new password, for one that is forgotten, and lifts any lockout. Nobody may set their own this way (they change it with
+    /// <see cref="IStaffSecurityService.ChangePasswordAsync"/>, which asks for the current one). Null when there is no such person.
+    /// </summary>
+    [RequiresPermission(Permissions.StaffManage)]
+    Task<StaffUserDto?> SetPasswordAsync(Guid userId, string password, CancellationToken ct = default);
 
     /// <summary>
     /// Turns off someone's two-factor sign-in, for a lost or replaced phone. They sign in with their password and can set it up again. An administrator
@@ -183,6 +203,7 @@ internal sealed class StaffAdminService(
         var email = await ValidEmailAsync(input.Email, null);
         var name = ValidName(input.DisplayName);
         var chosen = await ValidRolesAsync(input.Roles ?? [], nameof(input.Roles));
+        caller.EnsureMayManage(chosen.Contains(Administrator));
 
         var user = new PiranhaCommerceUser { UserName = email, Email = email, EmailConfirmed = true, DisplayName = name };
         var created = await users.CreateAsync(user, input.Password ?? "");
@@ -200,6 +221,7 @@ internal sealed class StaffAdminService(
         if (await users.FindByIdAsync(userId.ToString()) is not { } user) return null;
         var chosen = await ValidRolesAsync(roleNames, nameof(roleNames));
         var current = (await users.GetRolesAsync(user)).ToList();
+        caller.EnsureMayManage(current.Contains(Administrator) || chosen.Contains(Administrator));
 
         if (current.Contains(Administrator) && !chosen.Contains(Administrator) && user.Active)
             await EnsureAnotherAdministratorAsync(user);
@@ -223,6 +245,7 @@ internal sealed class StaffAdminService(
         var name = ValidName(input.DisplayName);
         var chosen = await ValidRolesAsync(input.Roles ?? [], nameof(input.Roles));
         var current = (await users.GetRolesAsync(user)).ToList();
+        caller.EnsureMayManage(current.Contains(Administrator) || chosen.Contains(Administrator));
         if (user.Active && !input.Active) EnsureNotSwitchingSelfOff(user);
         if (user.Active && current.Contains(Administrator) && (!input.Active || !chosen.Contains(Administrator)))
             await EnsureAnotherAdministratorAsync(user);
@@ -256,6 +279,7 @@ internal sealed class StaffAdminService(
     {
         if (await users.FindByIdAsync(userId.ToString()) is not { } user) return null;
         if (user.Active == active) return await ToDtoAsync(user);
+        caller.EnsureMayManage(await users.IsInRoleAsync(user, Administrator));
         if (!active) EnsureNotSwitchingSelfOff(user);
         if (!active && await users.IsInRoleAsync(user, Administrator)) await EnsureAnotherAdministratorAsync(user);
 
@@ -266,10 +290,32 @@ internal sealed class StaffAdminService(
         return await ToDtoAsync(user);
     }
 
+    public async Task<StaffUserDto?> SetPasswordAsync(Guid userId, string password, CancellationToken ct = default)
+    {
+        // Never an API key's account: a password would turn it into a sign-in that is not asked for two-factor.
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user || IsServiceAccount(user)) return null;
+        if (user.Id == caller.UserId) throw new PiranhaCommerceConflictException("Change your own password under My account.");
+        caller.EnsureMayManage(await users.IsInRoleAsync(user, Administrator));
+
+        // Check before changing anything, so a password that is too weak leaves the old one working.
+        var problems = new List<string>();
+        foreach (var validator in users.PasswordValidators)
+            problems.AddRange((await validator.ValidateAsync(users, user, password ?? "")).Errors.Select(e => e.Description));
+        if (problems.Count > 0) throw new PiranhaCommerceValidationException(nameof(password), string.Join(" ", problems));
+
+        user.PasswordHash = users.PasswordHasher.HashPassword(user, password!);
+        user.LockoutEnd = null;
+        user.AccessFailedCount = 0;
+        Check(await users.UpdateSecurityStampAsync(user));
+        await RecordAsync("StaffUser", user.Email ?? userId.ToString(), "password set", [new AuditChange("Password", null, "Set")], ct);
+        return await ToDtoAsync(user);
+    }
+
     public async Task<StaffUserDto?> ResetTwoFactorAsync(Guid userId, CancellationToken ct = default)
     {
         if (await users.FindByIdAsync(userId.ToString()) is not { } user) return null;
         if (!user.TwoFactorEnabled) return await ToDtoAsync(user);
+        caller.EnsureMayManage(await users.IsInRoleAsync(user, Administrator));
         Check(await users.SetTwoFactorEnabledAsync(user, false));
         permissions.Invalidate(); // with two-factor compulsory they must set it up again at once
         await users.ResetAuthenticatorKeyAsync(user);

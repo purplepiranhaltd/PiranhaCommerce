@@ -1,0 +1,55 @@
+@namespace PiranhaCommerce.Admin.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Routing
+@using PiranhaCommerce.Admin.Services
+@using PiranhaCommerce.Core.Identity
+@implements IDisposable
+@inject AdminScopeRunner Scope
+@inject AuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+
+@* The signed-in person at the foot of the menu: their name above their address, linking to My account. *@
+<NavLink class="pc-account" href="/admin/account/security">
+    <span class="pc-avatar" aria-hidden="true">@Initial</span>
+    <span class="pc-account-name">
+        @if (_name is not null)
+        {
+            <span title="@_name">@_name</span><small title="@_email">@_email</small>
+        }
+        else
+        {
+            <span title="@_email">@_email</span><small>My account</small>
+        }
+    </span>
+    @if (_name is not null) { <span class="pc-sr-only">My account</span> }
+</NavLink>
+
+@code {
+    private string? _name, _email;
+
+    private string Initial => (_name ?? _email) is { Length: > 0 } text ? text[..1].ToUpperInvariant() : "?";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        await LoadAsync();
+    }
+
+    // Read from the database rather than the sign-in cookie, which has no name and keeps the address it was made with.
+    private async Task LoadAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        _email ??= user.Identity?.Name;
+        if (StaffPermissionService.UserId(user) is not { } id) return;
+        try
+        {
+            if (await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.GetStaffAsync(id)) is { } me)
+                (_name, _email) = (me.DisplayName, me.Email);
+        }
+        catch (Exception) { /* the menu still works with what the cookie says */ }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

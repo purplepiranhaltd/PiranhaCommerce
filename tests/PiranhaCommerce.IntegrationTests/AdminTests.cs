@@ -37,6 +37,27 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
             }));
     }
 
+    [Fact]
+    public async Task A_staff_manager_is_not_offered_what_only_an_administrator_may_do()
+    {
+        var manager = await factory.CreateStaffWithRoleAsync(PiranhaCommerce.Core.Identity.Permissions.StaffManage);
+        Guid adminId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<PiranhaCommerce.Core.Identity.PiranhaCommerceUser>>();
+            adminId = (await users.FindByEmailAsync(PiranhaCommerceFactory.AdminEmail))!.Id;
+        }
+        var browser = NewBrowser();
+        Assert.Equal(HttpStatusCode.Redirect, (await PostLoginAsync(browser, manager.Email, manager.Password)).StatusCode);
+
+        var administrator = await (await browser.GetAsync($"/admin/staff/{adminId}")).Content.ReadAsStringAsync();
+        Assert.Contains("only an administrator can change them", administrator);
+        Assert.DoesNotContain(">Save<", administrator);
+        Assert.DoesNotContain("New password", administrator);
+
+        var newPerson = await (await browser.GetAsync("/admin/staff/new")).Content.ReadAsStringAsync();
+        Assert.Matches(@"<input(?=[^>]*type=""checkbox"")(?=[^>]*disabled)[^>]*>\s*(<!--!-->\s*)?Administrator", newPerson);
+    }
     private async Task<string> DescribeAdminAsync()
     {
         using var scope = factory.Services.CreateScope();
@@ -168,6 +189,8 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.DoesNotContain("api-keys", staff);
         var people = await (await browser.GetAsync("/admin/staff")).Content.ReadAsStringAsync();
         Assert.Contains("<h1>People</h1>", people);
+        // The foot of the menu names the signed-in person above their address.
+        Assert.Matches($"(?s)class=\"pc-account-name\".{{0,80}}?<span[^>]*>Administrator</span>.{{0,40}}?<small[^>]*>{System.Text.RegularExpressions.Regex.Escape(PiranhaCommerceFactory.AdminEmail)}</small>", people);
         Assert.Contains("<th>Active</th>", people);
         // The list only shows people: changes are made on each person's own page, reached by their edit button.
         Assert.DoesNotContain("type=\"checkbox\"", people);
