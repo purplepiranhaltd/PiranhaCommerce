@@ -1,0 +1,32 @@
+@namespace PiranhaCommerce.Admin.Components
+
+@* A RowButton for something that cannot be undone: the first press only asks, in words.
+   <ConfirmRowButton Icon="trash" Label="Delete" Item="item.Id" OnConfirm="() => DeleteAsync(item.Id)" /> *@
+@if (Item.Equals(_askingFor))
+{
+    <button type="button" class="danger" disabled="@Disabled" @onclick="ConfirmAsync">Confirm @Label.ToLowerInvariant()</button>
+    <button type="button" class="secondary" @onclick="() => _askingFor = null">Cancel</button>
+}
+else
+{
+    <RowButton Icon="@Icon" Label="@Label" Disabled="Disabled" OnClick="() => _askingFor = Item" />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>What would be acted on. If the list changes and this button now belongs to another row, the question is dropped.</summary>
+    [Parameter, EditorRequired] public object Item { get; set; } = default!;
+
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    private object? _askingFor;
+
+    private Task ConfirmAsync()
+    {
+        _askingFor = null;
+        return OnConfirm.InvokeAsync();
+    }
+}

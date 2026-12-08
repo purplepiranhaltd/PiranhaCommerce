@@ -46,8 +46,8 @@ else
                 <td>@(s.AllProducts ? "All products" : $"{s.Categories.Count} categories, {s.Products.Count} products")</td>
                 <td>@s.Status</td>
                 <td class="actions">
-                    <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><button type="button" class="secondary" @onclick="() => Edit(sale)">Edit</button></PiranhaCommerce.Admin.Components.Can>
-                    <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><button type="button" class="secondary" disabled="@_busy" @onclick="() => DeleteAsync(sale)">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(sale)" /></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><ConfirmRowButton Icon="trash" Label="Delete" Item="sale.Id" Disabled="@_busy" OnConfirm="() => DeleteAsync(sale)" /></PiranhaCommerce.Admin.Components.Can>
                 </td>
             </tr>
         }
@@ -99,8 +99,8 @@ else
                         <td style="text-align:right">@p.RegularPrice.ToString("N2")</td>
                         <td><input type="number" step="0.01" min="0" aria-label="Sale price for @p.Name" placeholder="use the %" value="@_prices.GetValueOrDefault(p.ProductId)" @onchange="e => _prices[prod.ProductId] = e.Value?.ToString()" /></td>
                         <td class="actions">
-                            <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><button type="button" disabled="@_busy" @onclick="() => SavePriceAsync(prod)">Save</button></PiranhaCommerce.Admin.Components.Can>
-                            <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><button type="button" class="secondary" disabled="@_busy" @onclick="() => RemoveProductAsync(prod)">Remove</button></PiranhaCommerce.Admin.Components.Can>
+                            <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><RowButton Icon="save" Label="Save" Disabled="@_busy" OnClick="() => SavePriceAsync(prod)" /></PiranhaCommerce.Admin.Components.Can>
+                            <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><RowButton Icon="remove" Label="Remove" Disabled="@_busy" OnClick="() => RemoveProductAsync(prod)" /></PiranhaCommerce.Admin.Components.Can>
                         </td>
                     </tr>
                 }

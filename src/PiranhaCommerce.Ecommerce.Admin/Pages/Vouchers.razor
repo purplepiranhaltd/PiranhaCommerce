@@ -59,8 +59,8 @@ else
                 <td>@(v.Active ? "Yes" : "No")</td>
                 <td>@v.Note</td>
                 <td class="actions">
-                    <PiranhaCommerce.Admin.Components.Can Permission="vouchers.manage"><button class="secondary" @onclick="() => ToggleAsync(v)">@(v.Active ? "Switch off" : "Switch on")</button></PiranhaCommerce.Admin.Components.Can>
-                    <button class="secondary" @onclick="() => ShowAsync(v.Id)">History</button>
+                    <PiranhaCommerce.Admin.Components.Can Permission="vouchers.manage"><RowButton Icon="power" Label="@(v.Active ? "Switch off" : "Switch on")" OnClick="() => ToggleAsync(v)" /></PiranhaCommerce.Admin.Components.Can>
+                    <RowButton Icon="clock" Label="History" OnClick="() => ShowAsync(v.Id)" />
                 </td>
             </tr>
         }

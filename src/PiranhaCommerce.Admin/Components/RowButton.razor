@@ -1,0 +1,20 @@
+@namespace PiranhaCommerce.Admin.Components
+
+@* A round icon button for the actions on a table row. The label is its tooltip and what a screen reader says.
+   <RowButton Icon="edit" Label="Edit" OnClick="() => Edit(item)" />, or with Href for a link. *@
+@if (Href is not null)
+{
+    <a class="pc-icon-button" href="@Href" aria-label="@Label" data-tip="@Label">@AdminIcons.Svg(Icon)</a>
+}
+else
+{
+    <button type="button" class="pc-icon-button" aria-label="@Label" data-tip="@Label" disabled="@Disabled" @onclick="OnClick">@AdminIcons.Svg(Icon)</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Href { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnClick { get; set; }
+}

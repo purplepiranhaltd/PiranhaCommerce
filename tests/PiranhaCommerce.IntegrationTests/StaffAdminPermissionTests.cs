@@ -166,13 +166,13 @@ public partial class StaffAdminPermissionTests(PiranhaCommerceFactory factory) :
 
         var viewer = await PageFor("/admin/catalog/brands", Permissions.CatalogView);
         Assert.Contains(brand, viewer);
-        Assert.DoesNotContain(">Edit</button>", viewer);
-        Assert.DoesNotContain(">Delete</button>", viewer);
+        Assert.DoesNotContain("aria-label=\"Edit\"", viewer);
+        Assert.DoesNotContain("aria-label=\"Delete\"", viewer);
         Assert.DoesNotContain(">Add</button>", viewer);
 
         var editor = await PageFor("/admin/catalog/brands", Permissions.CatalogEdit);
-        Assert.Contains(">Edit</button>", editor);
-        Assert.Contains(">Delete</button>", editor);
+        Assert.Contains("aria-label=\"Edit\"", editor);
+        Assert.Contains("aria-label=\"Delete\"", editor);
     }
 
     private static string Unique(string p) => p + " " + Guid.NewGuid().ToString("N")[..8];

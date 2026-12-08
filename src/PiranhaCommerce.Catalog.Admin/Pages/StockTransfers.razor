@@ -57,7 +57,7 @@
                 <tr>
                     <td>@l.Name <span class="pc-muted">@l.Sku</span></td>
                     <td><input type="number" step="any" aria-label="Quantity of @l.Name" @bind="l.Quantity" /></td>
-                    <td class="actions"><button class="secondary" @onclick="() => _lines.Remove(l)">Remove</button></td>
+                    <td class="actions"><RowButton Icon="remove" Label="Remove" OnClick="() => _lines.Remove(l)" /></td>
                 </tr>
             }
             </tbody>

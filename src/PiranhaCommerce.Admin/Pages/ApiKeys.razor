@@ -44,7 +44,7 @@ else
                     @if (k.RevokedUtc is null)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="staff.manage">
-                            <button class="secondary" @onclick="() => RevokeAsync(k)">Revoke</button>
+                            <ConfirmRowButton Icon="ban" Label="Revoke" Item="k.Id" OnConfirm="() => RevokeAsync(k)" />
                         </PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
@@ -53,22 +53,24 @@ else
         </tbody>
     </table>
 
-    <h2>New key</h2>
-    <div class="pc-form-row">
-        <label>What it is for <input @bind="_name" maxlength="100" placeholder="Warehouse system" /></label>
-        <label>Expires (optional) <input type="date" @bind="_expires" /></label>
+    <div class="pc-card">
+        <h2 style="margin-top:0">New key</h2>
+        <div class="pc-form-row">
+            <label>What it is for <input @bind="_name" maxlength="100" placeholder="Warehouse system" /></label>
+            <label>Expires (optional) <input type="date" @bind="_expires" /></label>
+        </div>
+        <p>Roles the key acts with:</p>
+        @foreach (var r in _roles)
+        {
+            <label style="display:inline-block;margin-right:1rem">
+                <input type="checkbox" checked="@_chosen.Contains(r.Name)" @onchange="e => Toggle(r.Name, (bool)e.Value!)" /> @r.Name
+            </label>
+        }
+        <p class="pc-muted">Give a key the least it needs. Administrator lets it do everything.</p>
+        <PiranhaCommerce.Admin.Components.Can Permission="staff.manage">
+            <button @onclick="CreateAsync">Make key</button>
+        </PiranhaCommerce.Admin.Components.Can>
     </div>
-    <p>Roles the key acts with:</p>
-    @foreach (var r in _roles)
-    {
-        <label style="display:inline-block;margin-right:1rem">
-            <input type="checkbox" checked="@_chosen.Contains(r.Name)" @onchange="e => Toggle(r.Name, (bool)e.Value!)" /> @r.Name
-        </label>
-    }
-    <p class="pc-muted">Give a key the least it needs. Administrator lets it do everything.</p>
-    <PiranhaCommerce.Admin.Components.Can Permission="staff.manage">
-        <button @onclick="CreateAsync">Make key</button>
-    </PiranhaCommerce.Admin.Components.Can>
 }
 
 @code {

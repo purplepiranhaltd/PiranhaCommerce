@@ -110,8 +110,11 @@ public class StaffRoleManagementTests(PiranhaCommerceFactory factory) : IClassFi
         {
             ["__RequestVerificationToken"] = token, ["_handler"] = "login", ["Input.Email"] = email, ["Input.Password"] = password,
         }));
-        var page = await browser.GetAsync("/admin/staff");
-        Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
-        Assert.Contains("/admin/not-allowed", page.Headers.Location!.OriginalString);
+        foreach (var address in new[] { "/admin/staff", "/admin/staff/roles" })
+        {
+            var page = await browser.GetAsync(address);
+            Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
+            Assert.Contains("/admin/not-allowed", page.Headers.Location!.OriginalString);
+        }
     }
 }

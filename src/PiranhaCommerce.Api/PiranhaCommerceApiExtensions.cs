@@ -113,7 +113,7 @@ public static class PiranhaCommerceApiExtensions
                 var (token, status) = await tokens.IssueWithStatusAsync(request);
                 if (token is not null) return Results.Ok(token);
                 // The password was right but the person has two-factor on: say so, so the caller can ask for the code and send it as "code".
-                if (status == CredentialStatus.TwoFactorSetupRequired) return Results.Json(new { error = "two_factor_setup_required", message = "Two-factor sign-in is compulsory for staff and this account has not set it up. Sign in to the admin, open My account > Security and set up an authenticator app. For local development only, set PiranhaCommerce:Staff:RequireTwoFactor to false." }, statusCode: StatusCodes.Status403Forbidden);
+                if (status == CredentialStatus.TwoFactorSetupRequired) return Results.Json(new { error = "two_factor_setup_required", message = "Two-factor sign-in is compulsory for staff and this account has not set it up. Sign in to the admin, choose My account at the foot of the menu and set up an authenticator app. For local development only, set PiranhaCommerce:Staff:RequireTwoFactor to false." }, statusCode: StatusCodes.Status403Forbidden);
                 return status == CredentialStatus.TwoFactorRequired ? Results.Json(new { error = "two_factor_required", message = "This account uses two-factor sign-in. Send the code from the authenticator app (or a recovery code) as \"code\" with the email and password." }, statusCode: StatusCodes.Status401Unauthorized) : Results.Unauthorized();
             })
             .AllowAnonymous().WithTags("Auth");

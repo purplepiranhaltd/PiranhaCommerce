@@ -48,7 +48,7 @@ else
                     }
                     else
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="catalog.edit"><button class="secondary" @onclick="() => _confirmDelete = p.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                        <PiranhaCommerce.Admin.Components.Can Permission="catalog.edit"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = p.Id" /></PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
             </tr>

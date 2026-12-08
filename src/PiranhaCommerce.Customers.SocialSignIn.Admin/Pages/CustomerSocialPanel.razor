@@ -27,7 +27,7 @@
                         <td>@(l.Email ?? "")</td>
                         <td>@l.LinkedUtc.ToString("d MMM yyyy")</td>
                         <td>@(l.LastUsedUtc?.ToString("d MMM yyyy HH:mm") ?? "never")</td>
-                        <td>
+                        <td class="actions">
                             @if (_confirm == l.Provider)
                             {
                                 <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><button type="button" class="danger" disabled="@_busy" @onclick="() => UnlinkAsync(l.Provider)">Confirm: unlink</button></PiranhaCommerce.Admin.Components.Can>
@@ -35,7 +35,7 @@
                             }
                             else
                             {
-                                <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><button type="button" class="secondary" disabled="@_busy" @onclick="() => _confirm = l.Provider">Unlink</button></PiranhaCommerce.Admin.Components.Can>
+                                <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><RowButton Icon="unlink" Label="Unlink" Disabled="@_busy" OnClick="() => _confirm = l.Provider" /></PiranhaCommerce.Admin.Components.Can>
                             }
                         </td>
                     </tr>

@@ -61,7 +61,7 @@
                         <td>@string.Join(" / ", v.Values.Select(x => x.Value))</td>
                         <td>@v.Sku</td>
                         <td style="text-align:right">@v.Price.ToString("N2")</td>
-                        <td class="actions"><a class="pc-button secondary" href="/admin/catalog/products/@v.ProductId">Edit</a></td>
+                        <td class="actions"><RowButton Icon="edit" Label="Edit" Href="@($"/admin/catalog/products/{v.ProductId}")" /></td>
                     </tr>
                 }
                 </tbody>

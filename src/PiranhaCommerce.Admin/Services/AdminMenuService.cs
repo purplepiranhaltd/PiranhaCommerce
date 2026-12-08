@@ -13,6 +13,9 @@ public sealed class AdminMenuService(IEnumerable<IAdminMenuContributor> contribu
     /// </summary>
     public const string ReportsKey = "reports";
 
+    /// <summary>The section for running the system itself. A package adds a page to it with <c>ParentKey: "system"</c>.</summary>
+    public const string SystemKey = "system";
+
     public IReadOnlyList<AdminMenuItem> GetMenu()
     {
         // Two packages may each declare the same section (Email, for the SMTP templates and for failed emails): it is listed once.

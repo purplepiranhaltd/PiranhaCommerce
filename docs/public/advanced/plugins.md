@@ -42,4 +42,9 @@ on the product edit page (`IAdminSlotContributor` into `AdminSlots.ProductEditPa
    `[Authorize(Policy = PermissionPolicies.For("..."))]` on admin pages, `RequiredPermission:` on menu entries, and
    `[RequiresPermission("...")]` on the service-interface methods that change data. See [Staff and permissions](../guides/staff.md).
 
+**Where your pages go in the admin menu.** Declare a section of your own, or put an entry in one the admin provides with `ParentKey`: `reports` for reports,
+and `system` for pages about running the system (Plugins, Webhooks and Audit log are there).
+
+**Buttons on table rows.** Use `<RowButton Icon="edit" Label="Edit" OnClick="..." />` in a `<td class="actions">`, so your pages match the others. The label is the tooltip. For something that cannot be undone, use `<ConfirmRowButton Icon="trash" Label="Delete" Item="id" OnConfirm="..." />`, which asks first. The icon names are listed in `AdminIcons.cs`; an unknown name shows a dot.
+
 Removing a plugin is also a host migration: remove the registration, then add a migration that drops its tables.

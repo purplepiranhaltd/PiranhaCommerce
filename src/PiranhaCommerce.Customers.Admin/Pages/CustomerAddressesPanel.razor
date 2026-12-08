@@ -22,7 +22,7 @@
                         <td>@a.Label</td>
                         <td>@Format(a)</td>
                         <td class="actions">
-                            <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><button type="button" class="secondary" @onclick="() => Edit(a)">Edit</button></PiranhaCommerce.Admin.Components.Can>
+                            <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(a)" /></PiranhaCommerce.Admin.Components.Can>
                             @if (_confirmDelete == a.Id)
                             {
                                 <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><button type="button" class="danger" @onclick="() => DeleteAsync(a.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -30,7 +30,7 @@
                             }
                             else
                             {
-                                <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><button type="button" class="secondary" @onclick="() => _confirmDelete = a.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                                <PiranhaCommerce.Admin.Components.Can Permission="customers.manage"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = a.Id" /></PiranhaCommerce.Admin.Components.Can>
                             }
                         </td>
                     </tr>

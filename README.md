@@ -50,9 +50,9 @@ The documentation covers installation, your first store, configuration, every fe
 | `PiranhaCommerce.Ecommerce` | Online store layered on the catalogue: listings (`ecom.ProductListing`), baskets, checkout and orders. Needs Catalog and Customers. A future `PiranhaCommerce.Epos` is a sibling with its own tables. |
 | `PiranhaCommerce.Ecommerce.Admin` | Order list and detail pages, plus an "Online store" panel on the product edit page through the `ProductEditPanels` admin slot. |
 | `PiranhaCommerce.Audit` | The audit log: who changed what and when, for every record marked `[Audited]`. Optional. |
-| `PiranhaCommerce.Audit.Admin` | The Audit log page. |
+| `PiranhaCommerce.Audit.Admin` | The System > Audit log page. |
 | `PiranhaCommerce.Webhooks` | Signed, retried notifications to other systems when orders, payments and shipments change. Optional. |
-| `PiranhaCommerce.Webhooks.Admin` | The Webhooks page. |
+| `PiranhaCommerce.Webhooks.Admin` | The System > Webhooks page. |
 | `PiranhaCommerce.Email.Smtp` | Sends email through any SMTP server, with editable templates. Optional: until an email sender is registered, mail is not sent. |
 | `PiranhaCommerce.Email.Smtp.Admin` | The Email templates page. |
 | `PiranhaCommerce.Email.Mailjet` | Sends email with templates you design in Mailjet. Use it instead of SMTP. |

@@ -51,7 +51,7 @@ else
                 <td class="num">@b.ProductCount</td>
                 <td>@(b.Active ? "Yes" : "No")</td>
                 <td class="actions">
-                    <PiranhaCommerce.Admin.Components.Can Permission="catalog.edit"><button class="secondary" @onclick="() => Edit(b)">Edit</button></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="catalog.edit"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(b)" /></PiranhaCommerce.Admin.Components.Can>
                     @if (_confirmDelete == b.Id)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="catalog.edit"><button class="danger" @onclick="() => DeleteAsync(b.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -59,7 +59,7 @@ else
                     }
                     else
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="catalog.edit"><button class="secondary" @onclick="() => _confirmDelete = b.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                        <PiranhaCommerce.Admin.Components.Can Permission="catalog.edit"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = b.Id" /></PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
             </tr>

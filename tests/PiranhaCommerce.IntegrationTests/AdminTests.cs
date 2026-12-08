@@ -124,7 +124,10 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("<h1>Products</h1>", html);
 
         var dashboard = await (await browser.GetAsync("/admin")).Content.ReadAsStringAsync();
-        Assert.Contains("Ecommerce Admin", dashboard);          // plugin listed
+        var plugins = await (await browser.GetAsync("/admin/system/plugins")).Content.ReadAsStringAsync();
+        Assert.Contains("Ecommerce Admin", plugins);            // plugin listed
+        Assert.DoesNotContain("Installed plugins", dashboard);
+        Assert.Matches("<a(?=[^>]*class=\"pc-account)(?=[^>]*href=\"/admin/account/security\")[^>]*>", dashboard); // my account, from the signed-in person's name
         Assert.Contains("/admin/catalog/products", dashboard);  // plugin menu entry rendered
     }
 
@@ -151,8 +154,23 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.DoesNotContain("negative-stock", Section(dashboard, "catalog"));
         Assert.DoesNotContain("/admin/orders/reports", Section(dashboard, "orders"));
 
+        // System holds the plugins list, webhooks and the audit log; each of the last two comes from its own package.
+        var system = Section(dashboard, "system");
+        Assert.Contains("href=\"/admin/system/plugins\"", system);
+        Assert.Contains("href=\"/admin/webhooks\"", system);
+        Assert.Contains("href=\"/admin/audit\"", system);
+        Assert.Contains("href=\"/admin/staff/api-keys\"", system);
+
+        // Staff is two pages: the people and the roles.
+        var staff = Section(dashboard, "staff");
+        Assert.Contains("href=\"/admin/staff\"", staff);
+        Assert.Contains("href=\"/admin/staff/roles\"", staff);
+        Assert.DoesNotContain("api-keys", staff);
+        Assert.Contains("<h1>People</h1>", await (await browser.GetAsync("/admin/staff")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Roles</h1>", await (await browser.GetAsync("/admin/staff/roles")).Content.ReadAsStringAsync());
+
         // Every section has an icon, and on the dashboard they are all closed.
-        Assert.Equal(9, System.Text.RegularExpressions.Regex.Matches(dashboard, "class=\"pc-nav-toggle\"").Count); // including the admin's own Staff and My account sections
+        Assert.Equal(7, System.Text.RegularExpressions.Regex.Matches(dashboard, "class=\"pc-nav-toggle\"").Count); // including the admin's own Staff and System sections
         Assert.Equal(System.Text.RegularExpressions.Regex.Matches(dashboard, "class=\"pc-nav-toggle").Count, System.Text.RegularExpressions.Regex.Matches(dashboard, "aria-expanded=\"false\"").Count);
         Assert.Contains("<svg class=\"pc-icon\"", dashboard);
 

@@ -72,6 +72,11 @@ Where PiranhaCommerce is ahead or different: weighed and fractional stock, locat
 privacy tools (export and erasure), reviews with photos, shop replies and helpful votes, an API for everything with signed webhooks and an audit log, specifications with filter
 counts, and plugins as NuGet packages (host-owned migrations) rather than uploaded DLLs. PiranhaCommerce is source-available under an attribution licence, with a paid Commercial Licence that removes the notice; nopCommerce does much the same with its own licence.
 
+## Admin dashboard
+
+The dashboard should be useful: figures such as orders, registered customers and low-stock products, as nopCommerce shows. Not yet started. The list of
+installed plugins has moved to System > Plugins, and packages can already add to the dashboard through the `dashboard.top` and `dashboard.bottom` slots.
+
 ## Stock transfers and staff locations
 
 Built: a transfer is sent by one person and received by another, in transit between, with every step in the stock ledger; a

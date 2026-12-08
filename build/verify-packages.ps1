@@ -228,9 +228,9 @@ try {
             $form = [Net.Http.FormUrlEncodedContent]::new($fields)
             $login = $http.PostAsync("$base/admin/login", $form).GetAwaiter().GetResult()
             if ([int]$login.StatusCode -ne 302) { throw "login returned $([int]$login.StatusCode)" }
-            $dash = $http.GetStringAsync("$base/admin").GetAwaiter().GetResult()
+            $plugins = $http.GetStringAsync("$base/admin/system/plugins").GetAwaiter().GetResult()
             $edit = $http.GetStringAsync("$base/admin/catalog/products/$script:productId").GetAwaiter().GetResult()
-            ($dash -match 'Catalog Admin') -and ($dash -match 'Ecommerce Admin') -and ($edit -match 'Online store')
+            ($plugins -match 'Catalog Admin') -and ($plugins -match 'Ecommerce Admin') -and ($edit -match 'Online store')
         } finally { $http.Dispose() }
     }
 }

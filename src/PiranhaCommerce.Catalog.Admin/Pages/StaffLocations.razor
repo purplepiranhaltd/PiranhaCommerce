@@ -37,7 +37,7 @@ else
                 {
                     <td><input type="checkbox" aria-label="@u.Email at @l.Code" checked="@_chosen[u.UserId].Contains(l.Id)" @onchange="e => Toggle(u.UserId, l.Id, e.Value is true)" /></td>
                 }
-                <td class="actions"><button @onclick="() => SaveAsync(u)">Save</button></td>
+                <td class="actions"><RowButton Icon="save" Label="Save" OnClick="() => SaveAsync(u)" /></td>
             </tr>
         }
         </tbody>

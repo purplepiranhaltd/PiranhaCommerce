@@ -48,7 +48,7 @@ else
                 <td>@(c.TrackingUrlTemplate ?? "none")</td>
                 <td>@(c.Active ? "Yes" : "No")</td>
                 <td class="actions">
-                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="secondary" @onclick="() => Edit(c)">Edit</button></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(c)" /></PiranhaCommerce.Admin.Components.Can>
                     @if (_confirmDelete == c.Id)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="danger" @onclick="() => DeleteAsync(c.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -56,7 +56,7 @@ else
                     }
                     else
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="secondary" @onclick="() => _confirmDelete = c.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = c.Id" /></PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
             </tr>

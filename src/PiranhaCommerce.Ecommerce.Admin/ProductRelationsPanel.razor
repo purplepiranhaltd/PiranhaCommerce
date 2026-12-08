@@ -76,7 +76,7 @@
                         <td class="actions">
                             <button type="button" class="secondary" disabled="@(index == 0)" aria-label="Move up" @onclick="() => Move(list, index, -1)">Up</button>
                             <button type="button" class="secondary" disabled="@(index == list.Count - 1)" aria-label="Move down" @onclick="() => Move(list, index, 1)">Down</button>
-                            <button type="button" class="secondary" @onclick="() => list.Remove(item)">Remove</button>
+                            <RowButton Icon="remove" Label="Remove" OnClick="() => list.Remove(item)" />
                         </td>
                     </tr>
                 }

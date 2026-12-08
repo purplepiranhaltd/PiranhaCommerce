@@ -56,7 +56,7 @@
                     <td><InputNumber @bind-Value="r.MinWeightGrams" /></td>
                     <td><InputNumber @bind-Value="r.MaxWeightGrams" /></td>
                     <td><InputNumber @bind-Value="r.Price" /></td>
-                    <td class="actions"><PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button type="button" class="secondary" @onclick="() => _rates.Remove(r)">Remove</button></PiranhaCommerce.Admin.Components.Can></td>
+                    <td class="actions"><PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="remove" Label="Remove" OnClick="() => _rates.Remove(r)" /></PiranhaCommerce.Admin.Components.Can></td>
                 </tr>
             }
             </tbody>
@@ -92,7 +92,7 @@ else
                 <td>@(m.RateCount == 0 ? "flat price" : m.RateCount + " rates")</td>
                 <td>@(m.Active ? "Yes" : "No")</td>
                 <td class="actions">
-                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="secondary" @onclick="() => EditAsync(m)">Edit</button></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => EditAsync(m)" /></PiranhaCommerce.Admin.Components.Can>
                     @if (_confirmDelete == m.Id)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="danger" @onclick="() => DeleteAsync(m.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -100,7 +100,7 @@ else
                     }
                     else
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="secondary" @onclick="() => _confirmDelete = m.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = m.Id" /></PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
             </tr>

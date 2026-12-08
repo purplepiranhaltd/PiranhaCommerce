@@ -1,22 +1,11 @@
 @page "/admin"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.Access)]
-@using PiranhaCommerce.Core.Plugins
-@inject IPluginCatalog Catalog
 
 <PageTitle>Dashboard - PiranhaCommerce</PageTitle>
 <h1>Dashboard</h1>
 
 <AdminSlot Name="@AdminSlots.DashboardTop" />
 
-<h2>Installed plugins</h2>
-<table class="pc-table">
-    <thead><tr><th>Name</th><th>Version</th><th>Description</th></tr></thead>
-    <tbody>
-    @foreach (var p in Catalog.Plugins)
-    {
-        <tr><td>@p.Name</td><td>@p.Version</td><td>@p.Description</td></tr>
-    }
-    </tbody>
-</table>
+<p class="pc-muted">Choose a section from the menu to get started.</p>
 
 <AdminSlot Name="@AdminSlots.DashboardBottom" />

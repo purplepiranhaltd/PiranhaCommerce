@@ -76,10 +76,10 @@ else
                 <td>@r.DisplayName @(r.VerifiedPurchase ? "(Verified)" : "")</td>
                 <td>@r.Status</td>
                 <td class="actions">
-                    @if (r.Status != ReviewStatus.Approved) { <button class="secondary" @onclick="() => SetAsync(r.Id, ReviewStatus.Approved)">Approve</button> }
-                    <PiranhaCommerce.Admin.Components.Can Permission="reviews.moderate"><button class="secondary" @onclick="() => StartReply(r)">@(r.Reply is null ? "Reply" : "Edit reply")</button></PiranhaCommerce.Admin.Components.Can>
-                    @if (r.Reply is not null) { <PiranhaCommerce.Admin.Components.Can Permission="reviews.moderate"><button class="secondary" @onclick="() => RemoveReplyAsync(r.Id)">Remove reply</button></PiranhaCommerce.Admin.Components.Can> }
-                    @if (r.Status != ReviewStatus.Rejected) { <button class="secondary" @onclick="() => SetAsync(r.Id, ReviewStatus.Rejected)">Reject</button> }
+                    @if (r.Status != ReviewStatus.Approved) { <RowButton Icon="check" Label="Approve" OnClick="() => SetAsync(r.Id, ReviewStatus.Approved)" /> }
+                    <PiranhaCommerce.Admin.Components.Can Permission="reviews.moderate"><RowButton Icon="reply" Label="@(r.Reply is null ? "Reply" : "Edit reply")" OnClick="() => StartReply(r)" /></PiranhaCommerce.Admin.Components.Can>
+                    @if (r.Reply is not null) { <PiranhaCommerce.Admin.Components.Can Permission="reviews.moderate"><RowButton Icon="reply-remove" Label="Remove reply" OnClick="() => RemoveReplyAsync(r.Id)" /></PiranhaCommerce.Admin.Components.Can> }
+                    @if (r.Status != ReviewStatus.Rejected) { <RowButton Icon="ban" Label="Reject" OnClick="() => SetAsync(r.Id, ReviewStatus.Rejected)" /> }
                     @if (_confirmDelete == r.Id)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="reviews.moderate"><button class="danger" @onclick="() => DeleteAsync(r.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -87,7 +87,7 @@ else
                     }
                     else
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="reviews.moderate"><button class="secondary" @onclick="() => _confirmDelete = r.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                        <PiranhaCommerce.Admin.Components.Can Permission="reviews.moderate"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = r.Id" /></PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
             </tr>

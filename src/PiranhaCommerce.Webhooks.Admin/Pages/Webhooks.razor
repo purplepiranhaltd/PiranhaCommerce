@@ -104,7 +104,7 @@ else
                                 <td>@delivery.Status@(delivery.Status == WebhookDeliveryStatus.Pending && delivery.Attempts > 0 ? " - next try " + delivery.NextAttemptUtc.ToString("HH:mm:ss") : "")</td>
                                 <td>@delivery.Attempts</td>
                                 <td>@(delivery.LastError ?? (delivery.LastStatusCode is { } c ? c.ToString() : ""))</td>
-                                <td class="actions"><PiranhaCommerce.Admin.Components.Can Permission="webhooks.manage"><button type="button" class="secondary" @onclick="() => RedeliverAsync(ep.Id, delivery.Id)">Send again</button></PiranhaCommerce.Admin.Components.Can></td>
+                                <td class="actions"><PiranhaCommerce.Admin.Components.Can Permission="webhooks.manage"><RowButton Icon="send" Label="Send again" OnClick="() => RedeliverAsync(ep.Id, delivery.Id)" /></PiranhaCommerce.Admin.Components.Can></td>
                             </tr>
                         }
                         </tbody>

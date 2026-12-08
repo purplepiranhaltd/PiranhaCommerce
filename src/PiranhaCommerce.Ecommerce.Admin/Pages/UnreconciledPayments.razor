@@ -60,8 +60,8 @@ else
                         }
                         else
                         {
-                            <PiranhaCommerce.Admin.Components.Can Permission="orders.refund"><button class="secondary" disabled="@_busy" @onclick="() => RetryAsync(u.Id)">Try booking again</button></PiranhaCommerce.Admin.Components.Can>
-                            <PiranhaCommerce.Admin.Components.Can Permission="orders.refund"><button class="secondary" @onclick="() => StartResolving(u.Id)">Resolve...</button></PiranhaCommerce.Admin.Components.Can>
+                            <PiranhaCommerce.Admin.Components.Can Permission="orders.refund"><RowButton Icon="retry" Label="Try booking again" Disabled="@_busy" OnClick="() => RetryAsync(u.Id)" /></PiranhaCommerce.Admin.Components.Can>
+                            <PiranhaCommerce.Admin.Components.Can Permission="orders.refund"><RowButton Icon="check" Label="Resolve" OnClick="() => StartResolving(u.Id)" /></PiranhaCommerce.Admin.Components.Can>
                         }
                     }
                     else

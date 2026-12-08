@@ -9,7 +9,7 @@ This guide covers who on your team can do what. Every member of staff has one or
 ## Roles
 
 - **Administrator** is built in. It can do everything, including anything a package adds later, and it cannot be edited or deleted.
-- **Everything else is a role you make.** Open **Staff > Staff and roles** in the admin, choose **New role**, name it and tick what it may do. **Add suggested roles** creates four starting points you can change: Fulfilment, Catalogue editor, Customer service and Viewer.
+- **Everything else is a role you make.** Open **Staff > Roles** in the admin, choose **New role**, name it and tick what it may do. **Add suggested roles** shows four starting points (Fulfilment, Catalogue editor, Customer service and Viewer) and what each may do, and adds the ones you do not have once you confirm. Add people and give them roles on **Staff > People**.
 - **No role means nothing.** Someone with no role can sign in but sees no menu and every page says they are not allowed. This is deliberate: new staff start with nothing.
 - **A role with people in it cannot be deleted.** Move them first.
 - **There is always an administrator.** The last active administrator cannot be switched off, removed or demoted.
@@ -49,7 +49,7 @@ The API enforces the same permissions. Call `POST /api/v1/auth/token` as the per
 
 ## Two-factor sign-in
 
-Two-factor sign-in is **compulsory for all staff, whatever their role**. The first time someone signs in (including the first administrator) the admin takes them to **My account > Sign-in security**, and that is the only page open to them until they have set it up: choose **Set it up**. Scan the QR code with an authenticator app on your phone (or type in the key shown beside it), type the six-digit code it shows, and you are given ten recovery codes. Keep them somewhere safe; each works once if you lose your phone, and they are shown only then.
+Two-factor sign-in is **compulsory for all staff, whatever their role**. The first time someone signs in (including the first administrator) the admin takes them to the **Sign-in security** page (later, choose **My account** under your name at the foot of the menu), and that is the only page open to them until they have set it up: choose **Set it up**. Scan the QR code with an authenticator app on your phone (or type in the key shown beside it), type the six-digit code it shows, and you are given ten recovery codes. Keep them somewhere safe; each works once if you lose your phone, and they are shown only then.
 
 - **At sign-in** the admin asks for the code after the password. The API does the same: if the password is right but the person has two-factor on, `POST /api/v1/auth/token` answers `401` with `{ "error": "two_factor_required", "message": "..." }`; send the request again with `"code": "123456"` (a recovery code works too). For an integration, use an API key instead, which has no code to type.
 - **Guessing is limited.** A wrong code counts towards the same lockout as a wrong password, and a correct password on its own does not clear that count.
@@ -57,12 +57,12 @@ Two-factor sign-in is **compulsory for all staff, whatever their role**. The fir
 - **The API** gives a person no token until they have set it up in the admin: `POST /api/v1/auth/token` answers `403` with `{ "error": "two_factor_setup_required", "message": "..." }`. The message says what to do: sign in to the admin and set up an authenticator app, or, for local development only, set `PiranhaCommerce:Staff:RequireTwoFactor` to `false`.
 - **API keys are not people** and are not affected.
 - **For local development** set `PiranhaCommerce:Staff:RequireTwoFactor` to `false` (the sample's `appsettings.Development.json` does). Leave it on everywhere else; it is on by default.
-- **A lost phone:** use a recovery code, or ask an administrator to choose **Reset two-factor** next to your name on **Staff > Staff and roles**. That discards the old key and recovery codes and records the reset in the audit log. At your next sign-in you set it up again on the new phone. An administrator can never see or set anyone's codes.
+- **A lost phone:** use a recovery code, or ask an administrator to choose **Reset two-factor** next to your name on **Staff > People**. That discards the old key and recovery codes and records the reset in the audit log. At your next sign-in you set it up again on the new phone. An administrator can never see or set anyone's codes.
 - **Shoppers** cannot use it yet.
 
 ## API keys
 
-A key lets another system (a warehouse system, an accounts package) call the API without a person's password. Open **Staff > API keys**, say what the key is for, tick the roles it acts with and choose **Make key**. The key is shown once; copy it then, because only a fingerprint is kept and it cannot be read again.
+A key lets another system (a warehouse system, an accounts package) call the API without a person's password. Open **System > API keys**, say what the key is for, tick the roles it acts with and choose **Make key**. The key is shown once; copy it then, because only a fingerprint is kept and it cannot be read again.
 
 - **Use it** as `Authorization: Bearer pck_...` or as an `X-Api-Key: pck_...` header, on the same `/api/v1` endpoints a person uses. It can do what its roles allow and nothing else: a key with no role can do nothing. Give each integration its own key and the least it needs.
 - **It is not a person.** It cannot sign in to the admin, it does not appear in the staff list, and it does not count as an administrator for the "at least one administrator" rule.

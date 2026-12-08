@@ -45,9 +45,9 @@ else
                     @if (item.Status == "Failed")
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="settings.manage">
-                            @if (item.CanSendAgain) { <button type="button" class="secondary" disabled="@_busy" @onclick="() => SendAgainAsync(item.Id)">Send again</button> }
+                            @if (item.CanSendAgain) { <RowButton Icon="send" Label="Send again" Disabled="@_busy" OnClick="() => SendAgainAsync(item.Id)" /> }
                             else { <span class="pc-muted">Data removed</span> }
-                            <button type="button" class="danger" disabled="@_busy" @onclick="() => DeleteAsync(item.Id)">Delete</button>
+                            <ConfirmRowButton Icon="trash" Label="Delete" Item="item.Id" Disabled="@_busy" OnConfirm="() => DeleteAsync(item.Id)" />
                         </PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>

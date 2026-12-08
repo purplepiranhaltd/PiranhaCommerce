@@ -5,7 +5,7 @@ using PiranhaCommerce.Core.Identity;
 
 namespace PiranhaCommerce.Audit.Admin;
 
-/// <summary>The audit log page (Settings > Audit log).</summary>
+/// <summary>The audit log page (System > Audit log).</summary>
 public sealed class AuditAdminPlugin : IPiranhaCommercePlugin
 {
     public PluginInfo Info { get; } = new("PiranhaCommerce.Audit.Admin", "Audit log Admin", "0.1.0", "Admin page for the audit log.");
@@ -23,7 +23,6 @@ internal sealed class AuditAdminMenu : IAdminMenuContributor
 {
     public IEnumerable<AdminMenuItem> GetMenuItems() =>
     [
-        new("audit", "Audit log", Icon: "shield", Order: 90),
-        new("audit.log", "Who changed what", "/admin/audit", Order: 91, ParentKey: "audit", RequiredPermission: Permissions.AuditView),
+        new("audit.log", "Audit log", "/admin/audit", Order: 94, ParentKey: "system", RequiredPermission: Permissions.AuditView),
     ];
 }

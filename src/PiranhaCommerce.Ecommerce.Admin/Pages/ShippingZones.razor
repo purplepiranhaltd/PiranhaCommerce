@@ -51,7 +51,7 @@ else
                 <td>@string.Join("; ", z.Regions.Select(r => r.CountryCode == "*" ? "everywhere else" : r.PostcodePrefixes.Count == 0 ? r.CountryCode : r.CountryCode + " " + string.Join(", ", r.PostcodePrefixes)))</td>
                 <td>@z.RateCount</td>
                 <td class="actions">
-                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="secondary" @onclick="() => Edit(z)">Edit</button></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(z)" /></PiranhaCommerce.Admin.Components.Can>
                     @if (_confirmDelete == z.Id)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="danger" @onclick="() => DeleteAsync(z.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -59,7 +59,7 @@ else
                     }
                     else
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="secondary" @onclick="() => _confirmDelete = z.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = z.Id" /></PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
             </tr>

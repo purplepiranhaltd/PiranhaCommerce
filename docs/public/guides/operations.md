@@ -30,7 +30,7 @@ Not built: profit (no cost price is held), reports by sales channel, and charts.
 
 ## Webhooks
 
-Webhooks tell other systems when something happens. Add `PiranhaCommerce.Webhooks`, and `PiranhaCommerce.Webhooks.Admin` for the Webhooks page. The API is `/api/v1/webhooks`, for administrators only, even to read.
+Webhooks tell other systems when something happens. Add `PiranhaCommerce.Webhooks`, and `PiranhaCommerce.Webhooks.Admin` for the **System > Webhooks** page. The API is `/api/v1/webhooks`, for administrators only, even to read.
 
 ### Endpoints and events
 
@@ -82,7 +82,7 @@ Not built: events for products, customers and stock, and blocking private-networ
 
 ## Audit log
 
-Add `PiranhaCommerce.Audit`, and `PiranhaCommerce.Audit.Admin` for the Audit log page. `GET /api/v1/audit?entityType=&entityId=&actor=&from=&to=` reads it, for administrators only.
+Add `PiranhaCommerce.Audit`, and `PiranhaCommerce.Audit.Admin` for the **System > Audit log** page. `GET /api/v1/audit?entityType=&entityId=&actor=&from=&to=` reads it, for administrators only.
 
 **What it records.** Every create, change and delete of the records marked `[Audited]`: products, categories, barcodes, pictures, variants and options, stock locations and transfers, customers, addresses and groups, orders, promotions, sales, group prices, tax classes and rules, shipping methods and rates, and gift vouchers. For each: when, who (the signed-in user's email, or `shopper:{id}` for a shopper) and, for a change, each property's old and new value.
 

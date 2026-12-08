@@ -122,7 +122,7 @@ else
                 <td>@r.Redeemed@(r.MaxRedemptions is { } max ? " of " + max : "")</td>
                 <td>@(r.Active ? "Yes" : "No")</td>
                 <td class="actions">
-                    <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><button class="secondary" @onclick="() => Edit(r)">Edit</button></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(r)" /></PiranhaCommerce.Admin.Components.Can>
                     @if (_confirmDelete == r.Id)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><button class="danger" @onclick="() => DeleteAsync(r.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -130,7 +130,7 @@ else
                     }
                     else
                     {
-                        <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><button class="secondary" @onclick="() => _confirmDelete = r.Id">Delete</button></PiranhaCommerce.Admin.Components.Can>
+                        <PiranhaCommerce.Admin.Components.Can Permission="prices.manage"><RowButton Icon="trash" Label="Delete" OnClick="() => _confirmDelete = r.Id" /></PiranhaCommerce.Admin.Components.Can>
                     }
                 </td>
             </tr>

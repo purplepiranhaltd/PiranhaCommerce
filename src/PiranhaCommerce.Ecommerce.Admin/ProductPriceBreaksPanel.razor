@@ -36,7 +36,7 @@
                                 @foreach (var g in _groups) { <option value="@g.Id">@g.Name</option> }
                             </select>
                         </td>
-                        <td class="actions"><button type="button" class="secondary" @onclick="() => _rows.Remove(row)">Remove</button></td>
+                        <td class="actions"><RowButton Icon="remove" Label="Remove" OnClick="() => _rows.Remove(row)" /></td>
                     </tr>
                 }
                 </tbody>
