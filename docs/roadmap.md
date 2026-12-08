@@ -1,10 +1,11 @@
 # Roadmap and open design notes
 
 Things we have agreed need doing but have not built. Each entry records the requirement as stated, so the design starts from it.
+What is already built is described in the documentation (`docs/public`).
 
 ## Gaps compared with nopCommerce (the order we plan to close them)
 
-Compared against nopCommerce 4.90 (released October 2025) on 24 November 2026; the roadmap's own entries were checked against the code on 1 December 2026 (four stale lines corrected).
+Compared against nopCommerce 4.90 (released October 2025) on 24 November 2026; the roadmap's own entries were checked against the code on 1 December 2026 (four stale lines corrected), and again in part on 8 December 2026.
 The nopCommerce side comes from its public feature pages and release write-ups (several from third parties), not from running it, so treat the detail as indicative.
 
 **nopCommerce 5.00 (not yet compared in full).** GitHub's releases page shows 5.00.0 (27 October) and 5.00.1 (9 November, bug fixes only, "Latest"), and the 5.00.0 page says it needs
@@ -15,31 +16,32 @@ report from nopCommerce's 5.00 announcement and from third-party summaries, to b
 - Price lists (named lists of prices): open. We have group prices by percentage, category percentage and fixed price, not separate price lists.
 - Choosing a delivery date at checkout: open (delivery dates are already on the shipping gap list).
 - Consolidated or split orders per vendor: needs vendors (item 10), open.
-- A reminders module for abandoned carts, pending registrations and pending orders: open. We clear old baskets and cancel unpaid orders, but send no reminders; it needs the email queue below.
+- A reminders module for abandoned carts, pending registrations and pending orders: open. We clear old baskets and cancel unpaid orders, but send no reminders. The email outbox they would send through is built.
 - Signing in with a phone number and an SMS code: open.
 - The EU "withdrawal button" (Directive (EU) 2023/2673) and product-safety information: open, and a compliance matter for shops selling to EU consumers, so worth checking early.
-- cXML PunchOut (B2B procurement systems), AI recommendations and a chatbot, a product feed for ChatGPT shopping, and 3D product models: open, and mostly outside what a headless engine needs. PiranhaCommerce is headless: an API and an admin, with a sample shop front but no
-themes or CMS, so storefront and CMS features are out of scope by design. The two differ in kind: nopCommerce is a finished shop you configure, PiranhaCommerce is the commerce
+- cXML PunchOut (B2B procurement systems), AI recommendations and a chatbot, a product feed for ChatGPT shopping, and 3D product models: open, and mostly outside what a headless engine needs.
+
+PiranhaCommerce is headless: an API and an admin, with a sample shop front but no themes or CMS, so storefront and CMS features are out of scope by design. The two differ in kind: nopCommerce is a finished shop you configure, PiranhaCommerce is the commerce
 engine you build a shop on. Order of work, each marked built or open:
 
-1. **Product options and variants: built** (see the README), with pictures per variant. Open: a price as an adjustment to the parent, renaming values.
-2. **Product images and media, with SEO fields: built** (see the README): a file store plugin point (local disk, Azure Blob), pictures with sizes made by an imaging package (SkiaSharp), slugs and page text.
-   Open: slug history and redirects, bulk upload and video. (Dispute evidence files are built.)
-3. **Catalogue import and export: built** (see the README), as CSV with variants, categories, barcodes, stock and the online listing, checked before anything is saved.
+1. **Product options and variants: built**, with pictures per variant. Open: a price as an adjustment to the parent, renaming values.
+2. **Product images and media, with SEO fields: built**: a file store plugin point (local disk, Azure Blob), pictures with sizes made by an imaging package (SkiaSharp), slugs and page text.
+   Open: slug history and redirects, bulk upload and video.
+3. **Catalogue import and export: built**, as CSV with variants, categories, barcodes, stock and the online listing, checked before anything is saved.
    Open: Excel files, stock at other locations, group prices, pictures by address, and large files imported in the background.
 4. **Reports and the audit log: built.** Reports (API `/reports/sales|products|categories|customers|tax`, `GET /stock/low`; admin Reports > Orders and Reports > Low stock) cover sales by day, week or month,
    best sellers (optionally variants under their parent), sales by category, top customers, tax by rate and low stock, each as JSON or CSV. Orders that were not cancelled count on the day placed (UTC).
    The audit log (package `PiranhaCommerce.Audit`, admin page Audit log) records who created, changed or deleted catalogue, price, promotion, tax, shipping, customer-group, customer and order records. Open: profit (no cost price held), reports by sales channel, charts, and for the log: entries for other record types, history panels on the product and order pages, and keeping it to a set number of days.
-5. **Quantity breaks and minimum or maximum order quantities: built** (see the README). **The discount engine: built** (automatic discounts, free-shipping codes, discounts on chosen products or categories, buy-X-get-Y, per-customer limits, stacking; see the README).
+5. **Quantity breaks and minimum or maximum order quantities: built**. **The discount engine: built** (automatic discounts, free-shipping codes, discounts on chosen products or categories, buy-X-get-Y, per-customer limits, stacking).
    Open for discounts: a discount on the order total (not goods), tiered spend thresholds, "spend X get a free gift", and gift-with-purchase products. Open for breaks: a variant does not inherit its parent's breaks, breaks cannot be set by catalogue import, quantity steps (multiples of 6) and
    limits per customer.
-6. **Outbound webhooks: built** (order placed and stage changed, payment received and refunded, shipment, return, dispute opened and closed; see the README). Open for webhooks: events for product,
+6. **Outbound webhooks: built** (order placed and stage changed, payment received and refunded, shipment, return, dispute opened and closed). Open for webhooks: events for product,
    customer and stock changes, a per-endpoint rate limit, and blocking addresses that resolve to private networks.
 7. **Shipping zones and carriers:** built (zones by country and postcode area, rates by zone, carriers with tracking links). Rates by basket value, live carrier rates, labels, pick-up in store and delivery dates: open.
    **Later: the real carriers.** Live rates and labels for the carriers the shop actually uses (Royal Mail, DPD, Evri, Parcelforce, ShipStation and so on): needs the owner's carrier accounts and
    a choice of which first. Never call a carrier from inside the checkout transaction; fetch rates before it and keep the chosen price on the quote.
 8. **Multi-currency and translations:** open, heaviest design work (see the Translations section).
-9. **Reviews, back-in-stock requests, wishlists and related/cross-sell products: built** (see the README). **Brands: built** (with filter counts on the listing). **Specification attributes: built** (including the CSV import and export). **Staff low-stock alerts: built** (one digest to `AlertEmail`, once per dip). **Review replies from the shop: built** (the reviewer is emailed the first time). **Tags: built** (browse by link, searchable, in the CSV). **Review photos: built** (re-made to strip location data, hidden until approved). Nothing open from this item. **"Was this helpful" votes: built.**
+9. **Reviews, back-in-stock requests, wishlists and related/cross-sell products: built**. **Brands: built** (with filter counts on the listing). **Specification attributes: built** (including the CSV import and export). **Staff low-stock alerts: built** (one digest to `AlertEmail`, once per dip). **Review replies from the shop: built** (the reviewer is emailed the first time). **Tags: built** (browse by link, searchable, in the CSV). **Review photos: built** (re-made to strip location data, hidden until approved). **"Was this helpful" votes: built.** Nothing open from this item.
 10. **Multi-store and vendors:** open, only if a use case needs them.
 
 Also open from the comparison, with where each stands:
@@ -62,7 +64,7 @@ Also open from the comparison, with where each stands:
   - `PiranhaCommerce.Analytics.GoogleAnalytics`: a good idea alongside it. GA4's ecommerce events (and the Measurement Protocol for server-side purchases). Unlike Plausible it uses cookies, so it
     needs the shopper's consent first: the plugin has to work with a consent banner (Consent Mode) and send nothing without consent.
   - Design the ecommerce events once, as one contract both plugins (and any other) listen to.
-- **Operations:** message queueing with retries, a scheduled task view, search-engine integration (Elasticsearch and the like), and a shared (Redis) rate limiter.
+- **Operations:** a general message queue (email through the outbox, and webhooks, already retry on their own), a scheduled task view, search-engine integration (Elasticsearch and the like), and a shared (Redis) rate limiter.
 - **Selling through others:** multi-store and vendors who sign in to manage their own products and orders (item 10).
 - **Ecosystem and accessibility:** nopCommerce has fifteen-plus years in production, a plugin and theme marketplace and a partner network, and 4.90 added accessibility changes for the European Accessibility Act. PiranhaCommerce has none of these. An accessibility pass on the admin and the sample shop was done on 1 December 2026 (see the sample shop guide): automated checks are clean, but it is not an audit against the European Accessibility Act, and nobody has yet used it with a screen reader.
 
@@ -72,7 +74,7 @@ counts, and plugins as NuGet packages (host-owned migrations) rather than upload
 
 ## Stock transfers and staff locations
 
-Built (see the README): a transfer is sent by one person and received by another, in transit between, with every step in the stock ledger; a
+Built: a transfer is sent by one person and received by another, in transit between, with every step in the stock ledger; a
 difference between sent and received is recorded and flagged; a staff user can be limited to certain locations.
 
 How the open questions were settled, so they can be revisited:
@@ -91,20 +93,21 @@ Not built:
 
 ## Pricing: what is left
 
-Built: sales, and group prices, by group percentage, by category percentage and by fixed price per product (see the README). Agreed to do later:
+Built: sales, and group prices, by group percentage, by category percentage and by fixed price per product. Where each part stands:
 
-- **Sale and offer prices:** built (see the README): dated sales by percentage or fixed price on all products, categories or named products, for everyone. Not built:
-  a sale for one customer group only, buy-one-get-one and other offers, and recurring sales (copy a sale to run it again).
+- **Sale and offer prices:** built: dated sales by percentage or fixed price on all products, categories or named products, for everyone. Not built:
+  a sale for one customer group only, and recurring sales (copy a sale to run it again). (Buy-X-get-Y offers are built, as discounts: item 5.)
 - **Advertised member prices** (like a supermarket's loyalty-card price): show everyone the member price, but only members get it. Today a shopper
   only sees a different price once they are identified, because the price lookup is by customer. This needs the member price returned alongside the
   regular price for people who are not members, and wording to say who qualifies.
-- **Tax-inclusive display:** built for showing (see the README): price lookups and quotes return tax-inclusive figures for a destination. Still open: entering prices
+- **Tax-inclusive display:** built for showing: price lookups and quotes return tax-inclusive figures for a destination. Still open: entering prices
   tax-inclusive (see Tax below), and a way for a shop front to show tax-inclusive figures on a basket before a destination is chosen without calling the quote.
-- **Minimum quantities and quantity breaks** ("10 or more at X"): built (see item 5 and the README).
+- **Minimum quantities and quantity breaks** ("10 or more at X"): built (see item 5).
 
 ## Translations (on hold, needs design)
 
-Deliberately not started: it needs a lot of thought. Questions to settle first:
+Deliberately not started: it needs a lot of thought. It covers the admin and the storefront. User-facing text is kept out of the data model so far, so that adding it
+should need no migrations per language. Questions to settle first:
 
 - What is translated, and in what order: catalogue text (product, category and shipping method names and descriptions), emails, admin screens, API messages
   (these would first need stable error codes so clients can translate by code).
@@ -114,17 +117,10 @@ Deliberately not started: it needs a lot of thought. Questions to settle first:
 - Entering translations: sections on each admin page, bulk import and export, a report of untranslated items, and whether any machine suggestions.
 - Related: translated URL slugs, selling in other currencies and countries, tax-inclusive display.
 
-## Customers: personal data
+## Customer groups and negative stock: what is left
 
-Customers hold personal data. Before orders exist we need an approach for erasing or anonymising a customer who has orders (the
-orders must survive for accounting). Orders will keep a snapshot of the addresses used, so anonymising a customer does not change
-history.
-
-## Not yet built (agreed direction)
-
-- Translations for the admin UI and storefront (user-facing text is kept out of the data model so this needs no migrations).
-- Customer groups: built (named sets of customers, promotions limited to a group). Not built: group pricing, price lists, automatic membership rules, group-limited shipping or payment methods.
-- Shopper accounts are built; what is left (email, password reset, token revocation) is under "Shopper accounts: what is left".
+- Customer groups: built (named sets of customers, promotions limited to a group, group prices). Not built: price lists, automatic membership rules,
+  and group-limited shipping or payment methods.
 - Alerts and recount tasks for negative stock (the report and per-movement balances exist).
 
 ## Security hardening
@@ -156,12 +152,12 @@ Not built:
 Built: register, sign in (own table, own token audience and key), profile, address book, password change, baskets and checkout owned
 by the shopper, order history, claim an anonymous basket.
 
-Not built:
+Where the rest stands:
 
 - **Email**: the plugin point (`IEmailSender`), password reset / first sign-in by emailed link, and order confirmations and order updates (sent, cancelled, refunded) are built.
   SMTP sender is built, with editable templates in its own admin section. A Mailjet package is built (`PiranhaCommerce.Email.Mailjet`: words live in Mailjet; a message is a key plus variables), tested against a stand-in, not yet a live account. HTML and editable templates are built in the SMTP package. A stored, retried outbox is built (`PiranhaCommerce.Email.Outbox`). Not built: other providers (SendGrid, Azure Communication Services - a plugin each),
   and a welcome email. Failed emails are listed with a Send again button (Email > Failed emails). A verified email before sign-in is built as an option (`RequireVerifiedEmail`, off by default).
-- Staff admin for shopper accounts and ending sessions early are built (a session version on each sign-in, checked on every call; see the README).
+- Staff admin for shopper accounts and ending sessions early are built (a session version on each sign-in, checked on every call).
   Staff actions on a sign-in are recorded (who, what, when). Refresh tokens are built (single use, rotated, revoked on reuse). Shoppers can list their devices, end one and sign out everywhere.
 - Guest order lookup (an order placed as a guest can only be seen from the checkout response and the confirmation email), and offering a guest to turn their order into an account.
 - Customer data export and erasure are built for staff (orders anonymised, never deleted). Shoppers can export and erase their own account through the storefront API.
@@ -178,7 +174,7 @@ Signed-in shoppers also have their own `/storefront` endpoints (below), where ba
 Built: basket (lines, live prices, published products only); checkout in one transaction (order, numbered copy of names/prices/addresses,
 stock taken from the shelf); order stages Placed, Processing, Completed, Cancelled (cancelling returns stock once); admin order pages.
 
-Not built yet:
+Where the rest stands:
 
 - Promotions: the discount engine is built (see item 5): codes, automatic discounts, free-shipping codes, discounts on chosen products or categories,
   buy-X-get-Y, per-customer limits and stacking. Not built: a discount on the order total, spending tiers, free gifts, and refunds that adjust a discount after a partial return.
@@ -187,17 +183,17 @@ Not built yet:
   reminders, and a per-code attempt limit beyond the shared request limiter.
 - Payment gateways: the plugin point is built (start a payment, signed webhooks, idempotent recording; tested with a fake gateway).
   Stripe is built (`PiranhaCommerce.Payments.Stripe`). Unreconciled payments are listed in the admin (retry or resolve with a note).
-  An email alert goes to `AlertEmail` when something lands on that list. Disputes and failed refunds are recorded and alerted (see the README). Dispute evidence files are built. Not built: a shopper-facing "payment pending" state, and payment on delayed methods that confirm days later.
+  An email alert goes to `AlertEmail` when something lands on that list. Disputes and failed refunds are recorded and alerted. Dispute evidence files are built. Not built: a shopper-facing "payment pending" state, and payment on delayed methods that confirm days later.
 - Shipping: a flat price per method (optionally free above a spend), or rates by destination country and basket weight. Zones (countries or postcode
   areas) and carriers with tracking links are built. Not built: rates by basket value or item count, dimensional weight, live rates and labels.
 - Tax: classes and per-country rates are built, prices are entered tax-exclusive; see "Tax: what is left" above.
 - Fulfilment: parcels, tracking, partial shipment, returns (with a restock choice per line) and refunds through the provider are built. Not built:
   return labels, exchanges, automatic expiry of unanswered return requests,
-  and refund status updates for a provider refund that later fails.
+  and correcting the order automatically when a provider refund later fails (it is listed as unreconciled and alerted, for staff to deal with).
 - Stock is taken when the order is placed (checkout is one step, so there is no separate hold). An order nobody pays no longer holds it for ever: with
-  `UnpaidOrderHours` set, unpaid orders are cancelled and the stock put back (see the README). Not built: holding stock for a basket before checkout.
-  Old open baskets are cleared automatically (see the README).
+  `UnpaidOrderHours` set, unpaid orders are cancelled and the stock put back. Not built: holding stock for a basket before checkout.
+  Old open baskets are cleared automatically.
 - Per-order stock location (every online order currently draws from `PiranhaCommerce:Ecommerce:StockLocationId`, or the default location).
 - One currency per store (`PiranhaCommerce:Ecommerce:Currency`, default GBP).
 - Quantities are whole numbers in baskets; stock itself supports fractions for channels that need them.
-- Order emails and notifications: built (see the README); guest checkout rules are the `AllowGuestCheckout` setting.
+- Order emails and notifications: built; guest checkout rules are the `AllowGuestCheckout` setting.
