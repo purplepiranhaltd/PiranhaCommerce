@@ -84,6 +84,110 @@ public class StaffRoleManagementTests(PiranhaCommerceFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task Nobody_can_switch_themselves_off()
+    {
+        var me = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
+        var colleague = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
+
+        async Task<StaffUserDto?> AsMeAsync(Guid target, bool active)
+        {
+            using var scope = factory.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<StaffCaller>().UserId = me.UserId;
+            return await scope.ServiceProvider.GetRequiredService<IStaffAdminService>().SetActiveAsync(target, active);
+        }
+
+        await Assert.ThrowsAsync<PiranhaCommerceConflictException>(() => AsMeAsync(me.UserId, false));
+        Assert.True((await WithServiceAsync(s => s.ListStaffAsync())).First(u => u.Id == me.UserId).Active);
+        Assert.False((await AsMeAsync(colleague.UserId, false))!.Active);
+    }
+
+    [Fact]
+    public async Task Nobody_can_give_up_their_own_right_to_manage_staff()
+    {
+        var me = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
+        var colleague = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
+        var other = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
+
+        async Task<T> AsMeAsync<T>(Func<IStaffAdminService, Task<T>> action)
+        {
+            using var scope = factory.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<StaffCaller>().UserId = me.UserId;
+            return await action(scope.ServiceProvider.GetRequiredService<IStaffAdminService>());
+        }
+
+        // Neither by leaving the role that gives it, nor by taking it out of that role.
+        await Assert.ThrowsAsync<PiranhaCommerceConflictException>(() => AsMeAsync(s => s.SetRolesAsync(me.UserId, [other.Role])));
+        await Assert.ThrowsAsync<PiranhaCommerceConflictException>(() => AsMeAsync(s => s.SaveRoleAsync(new StaffRoleInput(me.Role, [Permissions.OrdersView]), me.Role)));
+        Assert.Contains(Permissions.StaffManage, (await WithServiceAsync(s => s.GetRoleAsync(me.Role)))!.Permissions);
+
+        // Someone else's roles are theirs to change, and a second role that also gives it frees the first.
+        Assert.Empty((await AsMeAsync(s => s.SetRolesAsync(colleague.UserId, [])))!.Roles);
+        await AsMeAsync(s => s.SetRolesAsync(me.UserId, [me.Role, colleague.Role]));
+        var changed = await AsMeAsync(s => s.SaveRoleAsync(new StaffRoleInput(me.Role, [Permissions.OrdersView]), me.Role));
+        Assert.DoesNotContain(Permissions.StaffManage, changed.Permissions);
+        Assert.Equal([colleague.Role], (await AsMeAsync(s => s.SetRolesAsync(me.UserId, [colleague.Role])))!.Roles);
+    }
+
+    [Fact]
+    public async Task A_persons_details_roles_and_state_are_changed_together()
+    {
+        var staff = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
+        var email = Unique("renamed") + "@test.local";
+
+        var saved = await WithServiceAsync(s => s.UpdateStaffAsync(staff.UserId, new StaffUserUpdate($"  {email}  ", " Sam Packer ", [], false)));
+
+        Assert.Equal(email, saved!.Email);
+        Assert.Equal("Sam Packer", saved.DisplayName);
+        Assert.Empty(saved.Roles);
+        Assert.False(saved.Active);
+        using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<PiranhaCommerceUser>>();
+        Assert.Equal(staff.UserId, (await users.FindByNameAsync(email))!.Id); // the sign-in name follows the address
+        Assert.Null(await users.FindByEmailAsync(staff.Email));
+    }
+
+    [Fact]
+    public async Task A_refused_change_to_a_person_saves_none_of_it()
+    {
+        var me = await factory.CreateStaffWithRoleAsync(Permissions.StaffManage);
+        var other = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
+
+        async Task<StaffUserDto?> AsMeAsync(StaffUserUpdate update)
+        {
+            using var scope = factory.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<StaffCaller>().UserId = me.UserId;
+            return await scope.ServiceProvider.GetRequiredService<IStaffAdminService>().UpdateStaffAsync(me.UserId, update);
+        }
+
+        var renamed = Unique("me") + "@test.local";
+        await Assert.ThrowsAsync<PiranhaCommerceConflictException>(() => AsMeAsync(new(renamed, "Me", [me.Role], false)));
+        await Assert.ThrowsAsync<PiranhaCommerceConflictException>(() => AsMeAsync(new(renamed, "Me", [], true)));
+        await Assert.ThrowsAsync<PiranhaCommerceValidationException>(() => AsMeAsync(new(other.Email.ToUpperInvariant(), "Me", [me.Role], true)));
+        await Assert.ThrowsAsync<PiranhaCommerceValidationException>(() => AsMeAsync(new("not an address", "Me", [me.Role], true)));
+
+        var unchanged = await WithServiceAsync(s => s.GetStaffAsync(me.UserId));
+        Assert.Equal(me.Email, unchanged!.Email);
+        Assert.True(unchanged.Active);
+        Assert.Equal([me.Role], unchanged.Roles);
+    }
+
+    [Fact]
+    public async Task A_person_cannot_take_an_api_key_address_and_a_key_is_not_a_person()
+    {
+        var staff = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
+        var reserved = Unique("sneaky") + ApiKeyFormat.ServiceDomain;
+        await Assert.ThrowsAsync<PiranhaCommerceValidationException>(() => WithServiceAsync(s => s.UpdateStaffAsync(staff.UserId, new StaffUserUpdate(reserved, null, [], true))));
+        await Assert.ThrowsAsync<PiranhaCommerceValidationException>(() => WithServiceAsync(s => s.CreateStaffAsync(new StaffUserInput(reserved, null, "Sneaky-Passw0rd!", []))));
+
+        using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<PiranhaCommerceUser>>();
+        var key = new PiranhaCommerceUser { UserName = reserved, Email = reserved };
+        Assert.True((await users.CreateAsync(key)).Succeeded);
+        Assert.Null(await WithServiceAsync(s => s.GetStaffAsync(key.Id)));
+        Assert.Null(await WithServiceAsync(s => s.UpdateStaffAsync(key.Id, new StaffUserUpdate(Unique("k") + "@test.local", null, [], true))));
+    }
+
+    [Fact]
     public async Task Changing_a_role_changes_what_the_person_can_do_straight_away()
     {
         var staff = await factory.CreateStaffWithRoleAsync(Permissions.OrdersView);
@@ -110,7 +214,7 @@ public class StaffRoleManagementTests(PiranhaCommerceFactory factory) : IClassFi
         {
             ["__RequestVerificationToken"] = token, ["_handler"] = "login", ["Input.Email"] = email, ["Input.Password"] = password,
         }));
-        foreach (var address in new[] { "/admin/staff", "/admin/staff/roles" })
+        foreach (var address in new[] { "/admin/staff", "/admin/staff/roles", "/admin/staff/new", $"/admin/staff/{Guid.NewGuid()}" })
         {
             var page = await browser.GetAsync(address);
             Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);

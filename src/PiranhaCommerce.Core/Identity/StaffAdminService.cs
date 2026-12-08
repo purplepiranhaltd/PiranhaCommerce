@@ -18,6 +18,18 @@ public sealed record StaffUserDto(Guid Id, string Email, string? DisplayName, bo
 
 public sealed record StaffUserInput(string Email, string? DisplayName, string Password, IReadOnlyList<string>? Roles);
 
+/// <summary>Everything about a person that can be changed after they are added. The email address is also what they sign in with.</summary>
+public sealed record StaffUserUpdate(string Email, string? DisplayName, IReadOnlyList<string> Roles, bool Active);
+
+/// <summary>
+/// The signed-in person making the current call, for rules about what someone may do to themselves. Scoped: the admin sets it for each
+/// operation. Left empty by work that no person is behind, such as start-up seeding.
+/// </summary>
+public sealed class StaffCaller
+{
+    public Guid? UserId { get; set; }
+}
+
 /// <summary>Staff, their roles and what each role may do. The admin and the API both use it, so both keep the same rules.</summary>
 public interface IStaffAdminService
 {
@@ -25,7 +37,10 @@ public interface IStaffAdminService
 
     Task<StaffRoleDto?> GetRoleAsync(string name, CancellationToken ct = default);
 
-    /// <summary>Creates the role, or when <paramref name="existingName"/> is given, changes that role (and may rename it).</summary>
+    /// <summary>
+    /// Creates the role, or when <paramref name="existingName"/> is given, changes that role (and may rename it). Refused when it would stop
+    /// the caller managing staff (see <see cref="StaffCaller"/>).
+    /// </summary>
     [RequiresPermission(Permissions.StaffManage)]
     Task<StaffRoleDto> SaveRoleAsync(StaffRoleInput input, string? existingName = null, CancellationToken ct = default);
 
@@ -35,10 +50,23 @@ public interface IStaffAdminService
 
     Task<IReadOnlyList<StaffUserDto>> ListStaffAsync(CancellationToken ct = default);
 
+    /// <summary>One person. Null when there is no such person (an API key's account is not one).</summary>
+    Task<StaffUserDto?> GetStaffAsync(Guid userId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Changes a person's details, roles and whether they are on, all or nothing: the same rules as <see cref="SetRolesAsync"/> and
+    /// <see cref="SetActiveAsync"/> are checked before anything is saved. Null when there is no such person.
+    /// </summary>
+    [RequiresPermission(Permissions.StaffManage)]
+    Task<StaffUserDto?> UpdateStaffAsync(Guid userId, StaffUserUpdate input, CancellationToken ct = default);
+
     [RequiresPermission(Permissions.StaffManage)]
     Task<StaffUserDto> CreateStaffAsync(StaffUserInput input, CancellationToken ct = default);
 
-    /// <summary>Replaces the person's roles. Null when there is no such person.</summary>
+    /// <summary>
+    /// Replaces the person's roles. Nobody may give up their own right to manage staff (see <see cref="StaffCaller"/>). Null when there is no
+    /// such person.
+    /// </summary>
     [RequiresPermission(Permissions.StaffManage)]
     Task<StaffUserDto?> SetRolesAsync(Guid userId, IReadOnlyList<string> roles, CancellationToken ct = default);
 
@@ -49,7 +77,10 @@ public interface IStaffAdminService
     [RequiresPermission(Permissions.StaffManage)]
     Task<StaffUserDto?> ResetTwoFactorAsync(Guid userId, CancellationToken ct = default);
 
-    /// <summary>Switches a person on or off. Someone who is off cannot sign in and holds no permission at once. Null when there is no such person.</summary>
+    /// <summary>
+    /// Switches a person on or off. Someone who is off cannot sign in and holds no permission at once, so nobody may switch themselves off
+    /// (see <see cref="StaffCaller"/>). Null when there is no such person.
+    /// </summary>
     [RequiresPermission(Permissions.StaffManage)]
     Task<StaffUserDto?> SetActiveAsync(Guid userId, bool active, CancellationToken ct = default);
 }
@@ -59,6 +90,7 @@ internal sealed class StaffAdminService(
     RoleManager<PiranhaCommerceRole> roles,
     PermissionCatalog catalog,
     StaffPermissionService permissions,
+    StaffCaller caller,
     IServiceProvider services) : IStaffAdminService
 {
     private const string Administrator = PiranhaCommerceRoles.Administrator;
@@ -102,6 +134,7 @@ internal sealed class StaffAdminService(
         {
             role = await roles.FindByNameAsync(existingName) ?? throw new PiranhaCommerceConflictException("That role no longer exists.");
             if (existingName == Administrator) throw new PiranhaCommerceValidationException(nameof(input.Name), "Administrator holds every permission and cannot be edited.");
+            if (!keys.Contains(Permissions.StaffManage)) await EnsureCallerKeepsStaffAsync(role.Name!);
             if (!string.Equals(existingName, name, StringComparison.Ordinal))
             {
                 if (await roles.FindByNameAsync(name) is { } other && other.Id != role.Id)
@@ -147,12 +180,11 @@ internal sealed class StaffAdminService(
 
     public async Task<StaffUserDto> CreateStaffAsync(StaffUserInput input, CancellationToken ct = default)
     {
-        var email = (input.Email ?? "").Trim();
-        if (email.Length == 0 || !email.Contains('@')) throw new PiranhaCommerceValidationException(nameof(input.Email), "Enter an email address.");
-        if (await users.FindByEmailAsync(email) is not null) throw new PiranhaCommerceValidationException(nameof(input.Email), "There is already someone with that email address.");
+        var email = await ValidEmailAsync(input.Email, null);
+        var name = ValidName(input.DisplayName);
         var chosen = await ValidRolesAsync(input.Roles ?? [], nameof(input.Roles));
 
-        var user = new PiranhaCommerceUser { UserName = email, Email = email, EmailConfirmed = true, DisplayName = string.IsNullOrWhiteSpace(input.DisplayName) ? null : input.DisplayName.Trim() };
+        var user = new PiranhaCommerceUser { UserName = email, Email = email, EmailConfirmed = true, DisplayName = name };
         var created = await users.CreateAsync(user, input.Password ?? "");
         if (!created.Succeeded)
             throw new PiranhaCommerceValidationException(nameof(input.Password), string.Join(" ", created.Errors.Select(e => e.Description)));
@@ -171,14 +203,52 @@ internal sealed class StaffAdminService(
 
         if (current.Contains(Administrator) && !chosen.Contains(Administrator) && user.Active)
             await EnsureAnotherAdministratorAsync(user);
+        await EnsureCallerKeepsStaffAsync(user, current, chosen);
 
-        var remove = current.Except(chosen).ToList();
-        var add = chosen.Except(current).ToList();
-        if (remove.Count > 0) Check(await users.RemoveFromRolesAsync(user, remove));
-        if (add.Count > 0) Check(await users.AddToRolesAsync(user, add));
+        var changed = await ApplyRolesAsync(user, current, chosen);
+        permissions.Invalidate();
+        if (changed) await RecordAsync("StaffUser", user.Email ?? userId.ToString(), "changed", [new AuditChange("Roles", Join(current), Join(chosen))], ct);
+        return await ToDtoAsync(user);
+    }
+
+    public async Task<StaffUserDto?> GetStaffAsync(Guid userId, CancellationToken ct = default) =>
+        await users.FindByIdAsync(userId.ToString()) is { } user && !IsServiceAccount(user) ? await ToDtoAsync(user) : null;
+
+    public async Task<StaffUserDto?> UpdateStaffAsync(Guid userId, StaffUserUpdate input, CancellationToken ct = default)
+    {
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user || IsServiceAccount(user)) return null;
+
+        // Check everything before saving anything, so a refusal never leaves half a change behind.
+        var email = await ValidEmailAsync(input.Email, user.Id);
+        var name = ValidName(input.DisplayName);
+        var chosen = await ValidRolesAsync(input.Roles ?? [], nameof(input.Roles));
+        var current = (await users.GetRolesAsync(user)).ToList();
+        if (user.Active && !input.Active) EnsureNotSwitchingSelfOff(user);
+        if (user.Active && current.Contains(Administrator) && (!input.Active || !chosen.Contains(Administrator)))
+            await EnsureAnotherAdministratorAsync(user);
+        await EnsureCallerKeepsStaffAsync(user, current, chosen);
+
+        var changes = new List<AuditChange>();
+        var emailChanged = !string.Equals(user.Email, email, StringComparison.Ordinal);
+        if (emailChanged) changes.Add(new AuditChange("Email", user.Email, email));
+        if (user.DisplayName != name) changes.Add(new AuditChange("Name", user.DisplayName, name));
+        if (user.Active != input.Active) changes.Add(new AuditChange("Active", user.Active.ToString(), input.Active.ToString()));
+
+        if (changes.Count > 0)
+        {
+            user.DisplayName = name;
+            user.Active = input.Active;
+            if (emailChanged)
+            {
+                user.Email = user.UserName = email;
+                Check(await users.UpdateSecurityStampAsync(user)); // saves, and marks sign-ins made under the old address as out of date
+            }
+            else Check(await users.UpdateAsync(user));
+        }
+        if (await ApplyRolesAsync(user, current, chosen)) changes.Add(new AuditChange("Roles", Join(current), Join(chosen)));
 
         permissions.Invalidate();
-        if (remove.Count + add.Count > 0) await RecordAsync("StaffUser", user.Email ?? userId.ToString(), "changed", [new AuditChange("Roles", Join(current), Join(chosen))], ct);
+        if (changes.Count > 0) await RecordAsync("StaffUser", email, "changed", changes, ct);
         return await ToDtoAsync(user);
     }
 
@@ -186,6 +256,7 @@ internal sealed class StaffAdminService(
     {
         if (await users.FindByIdAsync(userId.ToString()) is not { } user) return null;
         if (user.Active == active) return await ToDtoAsync(user);
+        if (!active) EnsureNotSwitchingSelfOff(user);
         if (!active && await users.IsInRoleAsync(user, Administrator)) await EnsureAnotherAdministratorAsync(user);
 
         user.Active = active;
@@ -205,6 +276,66 @@ internal sealed class StaffAdminService(
         await users.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "RecoveryCodes");
         await RecordAsync("StaffUser", user.Email ?? userId.ToString(), "two-factor reset", [new AuditChange("TwoFactor", "On", "Off")], ct);
         return await ToDtoAsync(user);
+    }
+
+    private void EnsureNotSwitchingSelfOff(PiranhaCommerceUser user)
+    {
+        if (user.Id == caller.UserId) throw new PiranhaCommerceConflictException("You cannot switch yourself off. Ask another administrator to do it.");
+    }
+
+    private async Task EnsureCallerKeepsStaffAsync(PiranhaCommerceUser user, List<string> current, List<string> chosen)
+    {
+        if (user.Id == caller.UserId && await ManagesStaffAsync(current) && !await ManagesStaffAsync(chosen))
+            throw new PiranhaCommerceConflictException("That would stop you managing staff. Ask another person who manages staff to change your roles.");
+    }
+
+    private async Task<bool> ApplyRolesAsync(PiranhaCommerceUser user, List<string> current, List<string> chosen)
+    {
+        var remove = current.Except(chosen).ToList();
+        var add = chosen.Except(current).ToList();
+        if (remove.Count > 0) Check(await users.RemoveFromRolesAsync(user, remove));
+        if (add.Count > 0) Check(await users.AddToRolesAsync(user, add));
+        return remove.Count + add.Count > 0;
+    }
+
+    private async Task<string> ValidEmailAsync(string? value, Guid? ownerId)
+    {
+        var email = (value ?? "").Trim();
+        if (email.Length is 0 or > 256 || !email.Contains('@')) throw new PiranhaCommerceValidationException(nameof(StaffUserInput.Email), "Enter an email address.");
+        // An address in this domain marks an API key's account, which is not asked for two-factor and is not listed as a person.
+        if (email.EndsWith(ApiKeyFormat.ServiceDomain, StringComparison.OrdinalIgnoreCase))
+            throw new PiranhaCommerceValidationException(nameof(StaffUserInput.Email), "That address is kept for API keys. Use the person's own address.");
+        if (await users.FindByEmailAsync(email) is { } other && other.Id != ownerId)
+            throw new PiranhaCommerceValidationException(nameof(StaffUserInput.Email), "There is already someone with that email address.");
+        return email;
+    }
+
+    private static string? ValidName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var name = value.Trim();
+        if (name.Length > 100) throw new PiranhaCommerceValidationException(nameof(StaffUserInput.DisplayName), "A name can be at most 100 characters.");
+        return name;
+    }
+
+    /// <summary>Refuses to take "manage staff" out of a role when that role is the only thing giving it to the caller.</summary>
+    private async Task EnsureCallerKeepsStaffAsync(string roleLosingIt)
+    {
+        if (caller.UserId is not { } id || await users.FindByIdAsync(id.ToString()) is not { } self) return;
+        var mine = await users.GetRolesAsync(self);
+        if (mine.Contains(roleLosingIt) && await ManagesStaffAsync(mine) && !await ManagesStaffAsync(mine.Where(r => r != roleLosingIt)))
+            throw new PiranhaCommerceConflictException("That would stop you managing staff, because this role is what lets you. Ask another person who manages staff to change it.");
+    }
+
+    private async Task<bool> ManagesStaffAsync(IEnumerable<string> roleNames)
+    {
+        foreach (var name in roleNames)
+        {
+            if (name == Administrator) return true;
+            if (await roles.FindByNameAsync(name) is { } role &&
+                (await roles.GetClaimsAsync(role)).Any(c => c.Type == StaffPermissionService.ClaimType && c.Value == Permissions.StaffManage)) return true;
+        }
+        return false;
     }
 
     /// <summary>Someone must always be able to run the shop: refuse a change that would leave no active administrator.</summary>

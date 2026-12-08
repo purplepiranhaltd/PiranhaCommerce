@@ -29,6 +29,7 @@ public static class PiranhaCommerceCoreServiceCollectionExtensions
         services.TryAddSingleton<StaffPermissionService>();
         services.AddOptions<BrandingOptions>().BindConfiguration(BrandingOptions.SectionName);
         services.AddOptions<StaffSecurityOptions>().BindConfiguration(StaffSecurityOptions.SectionName);
+        services.TryAddScoped<StaffCaller>();
         services.TryAddScoped<IStaffAdminService, StaffAdminService>();
         services.TryAddScoped<IStaffSecurityService, StaffSecurityService>();
         services.AddAuthorizationCore();

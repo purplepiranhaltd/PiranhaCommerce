@@ -62,6 +62,7 @@ button.danger { background: var(--danger); color: #fff; }
 .pc-dialog::backdrop { background: rgba(0,0,0,.55); }
 .pc-dialog h2 { margin-top: 0; }
 .pc-dialog dd { margin: 0 0 .75rem; }
+.pc-card fieldset { margin-bottom: 1rem; }
 .pc-dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 input, textarea, select { font: inherit; width: 100%; padding: .45rem .6rem; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--text); }
 label { display: block; margin-bottom: .75rem; font-weight: 500; }

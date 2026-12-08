@@ -1,0 +1,157 @@
+@page "/admin/staff/new"
+@page "/admin/staff/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.StaffManage)]
+@using PiranhaCommerce.Admin.Services
+@using PiranhaCommerce.Core.Identity
+@using PiranhaCommerce.Core.Validation
+@inject AdminScopeRunner Scope
+@inject NavigationManager Navigation
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth
+
+<PageTitle>@(IsNew ? "New person" : "Edit person") - PiranhaCommerce</PageTitle>
+<h1>@(IsNew ? "New person" : "Edit person")</h1>
+<p><a href="/admin/staff">Back to people</a></p>
+
+@if (_notFound)
+{
+    <p class="pc-error">That person no longer exists.</p>
+}
+else if (_roles is null)
+{
+    if (_error is not null) { <p class="pc-error" role="alert">@_error</p> }
+    else { <p class="pc-muted">Loading...</p> }
+}
+else
+{
+    <div class="pc-card">
+        @if (_error is not null) { <p class="pc-error" role="alert">@_error</p> }
+        @if (_message is not null) { <p role="status">@_message</p> }
+
+        <label>Email <input type="email" @bind="_email" autocomplete="off" /></label>
+        @if (IsMe) { <p class="pc-muted">This is what you sign in with. If you change it, use the new address from then on.</p> }
+        <label>Name <input @bind="_name" maxlength="100" /></label>
+        @if (IsNew)
+        {
+            <label>Password <input type="password" @bind="_password" autocomplete="new-password" /></label>
+        }
+
+        <fieldset>
+            <legend>Roles</legend>
+            @foreach (var r in _roles)
+            {
+                <label style="display:block">
+                    <input type="checkbox" checked="@_chosen.Contains(r.Name)" @onchange="e => Tick(r.Name, (bool)e.Value!)" /> @r.Name
+                </label>
+            }
+        </fieldset>
+
+        @if (!IsNew)
+        {
+            <label><input id="staff-active" type="checkbox" @bind="_active" disabled="@IsMe" /> Active (can sign in)</label>
+            if (IsMe) { <p class="pc-muted">You cannot switch yourself off.</p> }
+        }
+
+        <p><button @onclick="SaveAsync" disabled="@_busy">@(IsNew ? "Add person" : "Save")</button></p>
+    </div>
+
+    @if (_person is { TwoFactorEnabled: true })
+    {
+        <div class="pc-card">
+            <h2 style="margin-top:0">Two-factor sign-in</h2>
+            <p>It is on. Reset it if their phone is lost or replaced.</p>
+            <button class="secondary" @onclick="() => _askingReset = true">Reset two-factor</button>
+        </div>
+    }
+
+    @if (_askingReset)
+    {
+        <ConfirmDialog Title="Reset two-factor?" ConfirmText="Reset two-factor" OnConfirm="ResetTwoFactorAsync" OnCancel="() => _askingReset = false">
+            <p>This discards the authenticator key and recovery codes for @_person!.Email. They sign in with their password and can set it up again.</p>
+        </ConfirmDialog>
+    }
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private bool IsNew => Id is null;
+    private bool IsMe => Id is not null && Id == _me;
+
+    private IReadOnlyList<StaffRoleDto>? _roles;
+    private StaffUserDto? _person;
+    private Guid? _me;
+    private string? _email, _name, _password, _error, _message;
+    private bool _active = true, _notFound, _busy, _askingReset;
+    private readonly HashSet<string> _chosen = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = StaffPermissionService.UserId((await Auth.GetAuthenticationStateAsync()).User);
+        try
+        {
+            if (Id is { } id)
+            {
+                var person = await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.GetStaffAsync(id));
+                if (person is null) { _notFound = true; return; }
+                Show(person);
+            }
+            _roles = await Scope.RunAsync<IStaffAdminService, IReadOnlyList<StaffRoleDto>>(s => s.ListRolesAsync());
+        }
+        catch (Exception ex) { _error = Describe(ex); }
+    }
+
+    private void Show(StaffUserDto person)
+    {
+        _person = person;
+        _email = person.Email;
+        _name = person.DisplayName;
+        _active = person.Active;
+        _chosen.Clear();
+        _chosen.UnionWith(person.Roles);
+    }
+
+    private void Tick(string role, bool on) { if (on) _chosen.Add(role); else _chosen.Remove(role); }
+
+    private async Task Run(Func<Task> action)
+    {
+        _error = _message = null;
+        _busy = true;
+        try { await action(); }
+        catch (Exception ex) { _error = Describe(ex); }
+        finally { _busy = false; }
+    }
+
+    // On a refusal the form keeps what was typed, so it can be corrected. Nothing has been saved.
+    private Task SaveAsync() => Run(async () =>
+    {
+        if (Id is not { } id)
+        {
+            await Scope.RunAsync<IStaffAdminService, StaffUserDto>(s => s.CreateStaffAsync(new StaffUserInput(_email ?? "", _name, _password ?? "", _chosen.ToList())));
+            Navigation.NavigateTo("/admin/staff");
+            return;
+        }
+        var saved = await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.UpdateStaffAsync(id, new StaffUserUpdate(_email ?? "", _name, _chosen.ToList(), _active)));
+        if (saved is null) { _notFound = true; return; }
+        Show(saved);
+        _message = "Saved.";
+    });
+
+    private Task ResetTwoFactorAsync()
+    {
+        _askingReset = false;
+        return Run(async () =>
+        {
+            var reset = await Scope.RunAsync<IStaffAdminService, StaffUserDto?>(s => s.ResetTwoFactorAsync(Id!.Value));
+            if (reset is null) { _notFound = true; return; }
+            _person = reset; // only the two-factor state changed: leave anything typed in the form alone
+            _message = "Two-factor is off. They sign in with their password and can set it up again.";
+        });
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        PiranhaCommerceValidationException v => string.Join(" ", v.Errors.SelectMany(e => e.Value)),
+        PiranhaCommerceConflictException or PiranhaCommerceForbiddenException => ex.Message,
+        _ => "Something went wrong. Try again."
+    };
+}

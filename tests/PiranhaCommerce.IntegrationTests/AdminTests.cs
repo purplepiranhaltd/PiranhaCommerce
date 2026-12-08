@@ -166,7 +166,19 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("href=\"/admin/staff\"", staff);
         Assert.Contains("href=\"/admin/staff/roles\"", staff);
         Assert.DoesNotContain("api-keys", staff);
-        Assert.Contains("<h1>People</h1>", await (await browser.GetAsync("/admin/staff")).Content.ReadAsStringAsync());
+        var people = await (await browser.GetAsync("/admin/staff")).Content.ReadAsStringAsync();
+        Assert.Contains("<h1>People</h1>", people);
+        Assert.Contains("<th>Active</th>", people);
+        // The list only shows people: changes are made on each person's own page, reached by their edit button.
+        Assert.DoesNotContain("type=\"checkbox\"", people);
+        Assert.Contains("New person", people);
+        var rows = System.Text.RegularExpressions.Regex.Matches(people, "(?s)<tr.*?</tr>").Select(m => m.Value).ToList();
+        var mine = Assert.Single(rows, r => r.Contains("(you)"));
+        var own = System.Text.RegularExpressions.Regex.Match(mine, "href=\"(/admin/staff/[0-9a-f-]{36})\"").Groups[1].Value;
+        // On your own page you cannot switch yourself off.
+        var editSelf = await (await browser.GetAsync(own)).Content.ReadAsStringAsync();
+        Assert.Contains("<h1>Edit person</h1>", editSelf);
+        Assert.Matches("<input[^>]*id=\"staff-active\"[^>]*disabled", editSelf);
         Assert.Contains("<h1>Roles</h1>", await (await browser.GetAsync("/admin/staff/roles")).Content.ReadAsStringAsync());
 
         // Every section has an icon, and on the dashboard they are all closed.
