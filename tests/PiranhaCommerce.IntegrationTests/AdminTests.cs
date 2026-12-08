@@ -293,7 +293,7 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
 
         var locations = await browser.GetAsync("/admin/catalog/stock-locations");
         Assert.Equal(HttpStatusCode.OK, locations.StatusCode);
-        Assert.Contains("<h1>Stock locations</h1>", await locations.Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Locations</h1>", await locations.Content.ReadAsStringAsync());
 
         var negative = await browser.GetAsync("/admin/catalog/negative-stock");
         Assert.Equal(HttpStatusCode.OK, negative.StatusCode);

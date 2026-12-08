@@ -4,7 +4,10 @@ using PiranhaCommerce.Core.Domain;
 
 namespace PiranhaCommerce.Catalog;
 
-/// <summary>A place where stock is held: a warehouse, a shop floor, a back room. One default location always exists.</summary>
+/// <summary>
+/// A place in the business: a shop, a warehouse, a back room, or a grouping such as a region. Locations form one tree whose root is the
+/// default location, which always exists.
+/// </summary>
 [Audited]
 public class StockLocation : Entity
 {
@@ -12,6 +15,12 @@ public class StockLocation : Entity
     public required string Code { get; set; }
     public required string Name { get; set; }
     public bool Active { get; set; } = true;
+
+    /// <summary>The location this one is inside. Null for the root, and also for a location directly under it that was made before the tree.</summary>
+    public Guid? ParentId { get; set; }
+
+    /// <summary>False for a place that only groups others (a region, or a head office with no shelves).</summary>
+    public bool HoldsStock { get; set; } = true;
 }
 
 public static class StockLocations
@@ -56,9 +65,57 @@ public sealed class StockLocationInput
     public string Name { get; set; } = "";
 
     public bool Active { get; set; } = true;
+
+    /// <summary>The location to put this one inside. Left out: under the root when creating, unchanged when updating.</summary>
+    public Guid? ParentId { get; set; }
+
+    /// <summary>Left out: true when creating, unchanged when updating.</summary>
+    public bool? HoldsStock { get; set; }
 }
 
-public sealed record StockLocationDto(Guid Id, string Code, string Name, bool Active, bool IsDefault);
+/// <param name="IsDefault">The root of the tree, used whenever a caller names no location.</param>
+/// <param name="ParentId">The location this one is inside; null only for the root.</param>
+public sealed record StockLocationDto(Guid Id, string Code, string Name, bool Active, bool IsDefault, Guid? ParentId = null, bool HoldsStock = true);
+
+/// <summary>Reading the location tree. There are only ever a few locations, so it is walked in memory.</summary>
+public static class StockLocationTree
+{
+    /// <summary>Every location once, each followed by those inside it, siblings by name, with how deep it sits (the root is 0).</summary>
+    public static IReadOnlyList<(StockLocationDto Location, int Depth)> Flatten(IReadOnlyList<StockLocationDto> all)
+    {
+        var children = all.Where(l => l.ParentId is not null).ToLookup(l => l.ParentId!.Value);
+        var result = new List<(StockLocationDto, int)>();
+        var seen = new HashSet<Guid>();
+        void Add(StockLocationDto location, int depth)
+        {
+            if (!seen.Add(location.Id)) return;
+            result.Add((location, depth));
+            foreach (var child in children[location.Id].OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)) Add(child, depth + 1);
+        }
+        foreach (var root in all.Where(l => l.ParentId is null)) Add(root, 0);
+        foreach (var stray in all) Add(stray, 1); // never hide a location, whatever the data says
+        return result;
+    }
+
+    /// <summary>The location and everything inside it, at any depth.</summary>
+    public static IReadOnlySet<Guid> SelfAndBelow(IReadOnlyList<StockLocationDto> all, Guid id)
+    {
+        var children = all.Where(l => l.ParentId is not null).ToLookup(l => l.ParentId!.Value, l => l.Id);
+        var found = new HashSet<Guid>();
+        var next = new Stack<Guid>([id]);
+        while (next.TryPop(out var current))
+            if (found.Add(current))
+                foreach (var child in children[current]) next.Push(child);
+        return found;
+    }
+}
+
+/// <summary>Lets another package say a location is in use, so that it keeps holding stock and stays active.</summary>
+public interface IStockLocationGuard
+{
+    /// <summary>Why the location must stay as it is, in words for the person changing it, or null when it may change.</summary>
+    Task<string?> WhyNeededAsync(Guid locationId, CancellationToken ct = default);
+}
 
 public sealed class StockAdjustmentInput : IValidatableObject
 {

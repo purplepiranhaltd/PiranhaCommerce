@@ -35,7 +35,7 @@ internal sealed class CatalogAdminMenu : IAdminMenuContributor
         new("catalog.tags", "Tags", "/admin/catalog/tags", Order: 12, ParentKey: "catalog", RequiredPermission: Permissions.CatalogView),
         new("reports.negative-stock", "Negative stock", "/admin/catalog/negative-stock", Order: 32, ParentKey: "reports", RequiredPermission: Permissions.CatalogView),
         new("reports.low-stock", "Low stock", "/admin/catalog/low-stock", Order: 31, ParentKey: "reports", RequiredPermission: Permissions.CatalogView),
-        new("catalog.stock-locations", "Stock locations", "/admin/catalog/stock-locations", Order: 14, ParentKey: "catalog", RequiredPermission: Permissions.CatalogView),
+        new("catalog.stock-locations", "Locations", "/admin/catalog/stock-locations", Order: 14, ParentKey: "catalog", RequiredPermission: Permissions.CatalogView),
         new("catalog.stock-transfers", "Stock transfers", "/admin/catalog/stock-transfers", Order: 15, ParentKey: "catalog", BadgeKey: "stock-transfers", RequiredPermission: Permissions.CatalogView),
         new("catalog.staff-locations", "Staff locations", "/admin/catalog/staff-locations", Order: 16, ParentKey: "catalog", RequiredPermission: Permissions.StaffManage),
         new("catalog.import-export", "Import and export", "/admin/catalog/import-export", Order: 17, ParentKey: "catalog", RequiredPermission: Permissions.CatalogView),

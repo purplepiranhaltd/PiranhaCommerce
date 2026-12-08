@@ -20,7 +20,7 @@
         @if (_locations.Count > 1)
         {
             <ul class="pc-muted">
-                @foreach (var l in _perLocation)
+                @foreach (var l in _perLocation.Where(x => x.Quantity != 0 || _locations.Any(h => h.Id == x.LocationId)))
                 {
                     <li>@l.LocationName (@l.LocationCode): @l.Quantity.ToString("0.####")</li>
                 }
@@ -54,7 +54,7 @@
                 {
                     <tr>
                         <td>@m.CreatedUtc.UtcDateTime.ToString("yyyy-MM-dd HH:mm")</td>
-                        @if (_locations.Count > 1){<td>@(_locations.FirstOrDefault(l => l.Id == m.LocationId)?.Code)</td>}
+                        @if (_locations.Count > 1){<td>@(_all.FirstOrDefault(l => l.Id == m.LocationId)?.Code)</td>}
                         <td class="num">@m.Delta.ToString("+0.####;-0.####")</td>
                         <td class="num">@(m.Balance?.ToString("0.####") ?? "")</td>
                         <td>@m.Reason</td>
@@ -76,6 +76,7 @@
     private string _reason = "", _reference = "";
     private Guid _locationId = StockLocations.DefaultId;
     private List<StockLocationDto> _locations = [];
+    private IReadOnlyList<StockLocationDto> _all = [];
     private IReadOnlyList<StockLocationLevelDto> _perLocation = [];
     private List<StockMovementDto> _movements = [];
     private bool _loading = true, _saving, _failed;
@@ -89,7 +90,8 @@
         _loading = true;
         _message = null;
         var all = await Scope.RunAsync<IStockLocationService, IReadOnlyList<StockLocationDto>>(s => s.ListAsync());
-        _locations = all.Where(l => l.Active).ToList();
+        _all = all;
+        _locations = all.Where(l => l.Active && l.HoldsStock).ToList();
         if (_locations.All(l => l.Id != _locationId)) _locationId = _locations.FirstOrDefault()?.Id ?? StockLocations.DefaultId;
         await RefreshAsync();
         _loading = false;

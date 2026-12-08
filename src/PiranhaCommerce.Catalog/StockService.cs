@@ -82,11 +82,13 @@ internal sealed class StockService(PiranhaCommerceDbContext db) : IStockService
         if (!await db.Set<Product>().AnyAsync(p => p.Id == productId, ct)) return null;
 
         var locationId = input.LocationId ?? StockLocations.DefaultId;
-        var location = await db.Set<StockLocation>().AsNoTracking().Where(l => l.Id == locationId).Select(l => new { l.Active }).FirstOrDefaultAsync(ct);
+        var location = await db.Set<StockLocation>().AsNoTracking().Where(l => l.Id == locationId).Select(l => new { l.Active, l.HoldsStock }).FirstOrDefaultAsync(ct);
         if (location is null)
             throw new PiranhaCommerceValidationException(nameof(StockAdjustmentInput.LocationId), "That stock location does not exist.");
         if (!location.Active)
             throw new PiranhaCommerceValidationException(nameof(StockAdjustmentInput.LocationId), "That stock location is not active.");
+        if (!location.HoldsStock)
+            throw new PiranhaCommerceValidationException(nameof(StockAdjustmentInput.LocationId), "That location does not hold stock. Name one that does.");
 
         await EnsureLevelRowAsync(productId, locationId, ct); // outside the transaction: a failed insert would abort a PostgreSQL transaction
 

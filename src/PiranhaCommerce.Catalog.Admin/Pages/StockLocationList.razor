@@ -2,10 +2,13 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.CatalogView)]
 @inject AdminScopeRunner Scope
 
-<PageTitle>Stock locations - PiranhaCommerce</PageTitle>
-<h1>Stock locations</h1>
-<p class="pc-muted">Places where stock is held, such as a warehouse or a shop. A single-site business only needs the default one.
-    Locations are deactivated rather than deleted, because the stock history refers to them.</p>
+<PageTitle>Locations - PiranhaCommerce</PageTitle>
+<h1>Locations</h1>
+<p class="pc-muted">
+    The places in your business, one inside another: shops and warehouses, grouped by region if that helps. A single shop only needs the one at
+    the top. Untick <strong>Holds stock</strong> for a place that only groups others. Locations are deactivated rather than deleted, because
+    the stock history refers to them.
+</p>
 
 @if (_error is not null)
 {
@@ -13,20 +16,37 @@
 }
 
 <div class="pc-card">
-    <h2 style="margin-top:0">@(_editing is null ? "New location" : "Edit " + _editing.Code)</h2>
-    <div class="pc-toolbar">
+    <h2 style="margin-top:0">@(_editing is null ? "New location" : "Edit " + _editing.Name)</h2>
+    <div class="pc-form-row">
         @if (_editing is null)
         {
-            <input aria-label="Location code" placeholder="Code (e.g. LEEDS)" style="width:10rem" @bind="_input.Code" />
+            <label>Code <input placeholder="e.g. LEEDS" @bind="_input.Code" /></label>
         }
-        <input aria-label="Location name" placeholder="Name" @bind="_input.Name" />
-        <label><input type="checkbox" @bind="_input.Active" /> Active</label>
+        <label>Name <input @bind="_input.Name" /></label>
+        @if (_editing?.IsDefault != true)
+        {
+            <label>Inside
+                <select @bind="_parentId">
+                    @foreach (var (l, depth) in ParentChoices)
+                    {
+                        <option value="@l.Id">@(new string('\u00a0', depth * 3))@l.Name (@l.Code)</option>
+                    }
+                </select>
+            </label>
+        }
+    </div>
+    <p>
+        <label style="display:inline-block;margin-right:1.5rem"><input type="checkbox" @bind="_holdsStock" /> Holds stock</label>
+        <label style="display:inline-block"><input type="checkbox" @bind="_input.Active" disabled="@(_editing?.IsDefault == true)" /> Active</label>
+    </p>
+    <p>
         <PiranhaCommerce.Admin.Components.Can Permission="stock.adjust"><button @onclick="SaveAsync" disabled="@_saving">@(_editing is null ? "Add" : "Save")</button></PiranhaCommerce.Admin.Components.Can>
         @if (_editing is not null)
         {
             <button class="secondary" @onclick="ResetForm">Cancel</button>
         }
-    </div>
+    </p>
+    @if (_editing is not null) { <p class="pc-muted">Id for settings and integrations: <code>@_editing.Id</code></p> }
 </div>
 
 @if (_loading)
@@ -36,13 +56,14 @@
 else
 {
     <table class="pc-table">
-        <thead><tr><th>Code</th><th>Name</th><th>Active</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>Location</th><th>Code</th><th>Holds stock</th><th>Active</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
         <tbody>
-        @foreach (var l in _locations)
+        @foreach (var (l, depth) in StockLocationTree.Flatten(_locations))
         {
             <tr>
+                <td style="padding-left:@(0.75 + depth * 1.5)rem">@(depth > 0 ? "└ " : "")@l.Name</td>
                 <td>@l.Code</td>
-                <td>@l.Name @(l.IsDefault ? "(default)" : "")</td>
+                <td>@(l.HoldsStock ? "Yes" : "No")</td>
                 <td>@(l.Active ? "Yes" : "No")</td>
                 <td class="actions"><PiranhaCommerce.Admin.Components.Can Permission="stock.adjust"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(l)" /></PiranhaCommerce.Admin.Components.Can></td>
             </tr>
@@ -55,8 +76,19 @@ else
     private List<StockLocationDto> _locations = [];
     private StockLocationInput _input = new();
     private StockLocationDto? _editing;
-    private bool _loading = true, _saving;
+    private Guid _parentId = StockLocations.DefaultId;
+    private bool _holdsStock = true, _loading = true, _saving;
     private string? _error;
+
+    // A location cannot go inside itself or anything already inside it.
+    private IEnumerable<(StockLocationDto Location, int Depth)> ParentChoices
+    {
+        get
+        {
+            var excluded = _editing is { } e ? StockLocationTree.SelfAndBelow(_locations, e.Id) : new HashSet<Guid>();
+            return StockLocationTree.Flatten(_locations).Where(x => !excluded.Contains(x.Location.Id) && (x.Location.Active || x.Location.Id == _parentId));
+        }
+    }
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -69,11 +101,14 @@ else
 
     private void Edit(StockLocationDto l)
     {
+        _error = null;
         _editing = l;
         _input = new StockLocationInput { Code = l.Code, Name = l.Name, Active = l.Active };
+        _parentId = l.ParentId ?? StockLocations.DefaultId;
+        _holdsStock = l.HoldsStock;
     }
 
-    private void ResetForm() { _editing = null; _input = new(); }
+    private void ResetForm() { _editing = null; _input = new(); _parentId = StockLocations.DefaultId; _holdsStock = true; }
 
     private async Task SaveAsync()
     {
@@ -81,6 +116,8 @@ else
         _error = null;
         try
         {
+            _input.ParentId = _editing?.IsDefault == true ? null : _parentId;
+            _input.HoldsStock = _holdsStock;
             if (_editing is { } e) await Scope.RunAsync<IStockLocationService, StockLocationDto?>(s => s.UpdateAsync(e.Id, _input));
             else await Scope.RunAsync<IStockLocationService, StockLocationDto>(s => s.CreateAsync(_input));
             ResetForm();

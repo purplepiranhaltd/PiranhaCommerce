@@ -681,15 +681,24 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<bool>("HoldsStock")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("ParentId");
 
                     b.ToTable("StockLocation", "catalog");
 
@@ -699,6 +708,7 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                             Id = new Guid("00000000-0000-0000-0000-000000000001"),
                             Active = true,
                             Code = "MAIN",
+                            HoldsStock = true,
                             Name = "Main"
                         });
                 });
@@ -3568,6 +3578,14 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Catalog.StockLocation", b =>
+                {
+                    b.HasOne("PiranhaCommerce.Catalog.StockLocation", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Catalog.StockMovement", b =>

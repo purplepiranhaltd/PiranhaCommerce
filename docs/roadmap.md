@@ -77,6 +77,20 @@ counts, and plugins as NuGet packages (host-owned migrations) rather than upload
 The dashboard should be useful: figures such as orders, registered customers and low-stock products, as nopCommerce shows. Not yet started. The list of
 installed plugins has moved to System > Plugins, and packages can already add to the dashboard through the `dashboard.top` and `dashboard.bottom` slots.
 
+## Locations, roles per location and fulfilment
+
+Agreed December 2026, built in stages.
+
+1. **Location tree** (built): locations inside one another under the default one, each holding stock or only grouping others.
+2. **Roles per location:** each assignment is a person, a location, one or more roles, and optionally everything below. Existing roles become
+   assignments on the top location. Someone who manages staff at a location manages it and below, gives only roles whose permissions they hold
+   there, and changes an account only when all its assignments are inside their area. Editing roles needs it on the top location.
+3. **Several supplying locations:** a business ticks which locations supply online orders. An order is allocated when placed and may be split into
+   shipments. The rule is replaceable, with two built in: priority order (fewest locations, highest ranked first) and staff decide.
+4. **Orders follow the stock:** someone with an orders role at a location sees the orders it supplies and ships only its items. Refunding and
+   cancelling a whole order need the role on the top location.
+5. **Nearest to the customer:** a third rule, using location postcodes and a replaceable postcode lookup (postcodes.io first, UK only).
+
 ## Stock transfers and staff locations
 
 Built: a transfer is sent by one person and received by another, in transit between, with every step in the stock ledger; a

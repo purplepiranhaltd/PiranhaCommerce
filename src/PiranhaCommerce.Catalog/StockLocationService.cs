@@ -10,24 +10,29 @@ public interface IStockLocationService
     Task<IReadOnlyList<StockLocationDto>> ListAsync(CancellationToken ct = default);
     Task<StockLocationDto?> GetAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>A duplicate code (case-insensitive) is a <see cref="PiranhaCommerceConflictException"/>.</summary>
+    /// <summary>
+    /// Adds a location inside another (the root when none is named). A duplicate code (case-insensitive) is a
+    /// <see cref="PiranhaCommerceConflictException"/>.
+    /// </summary>
     [RequiresPermission(Permissions.StockAdjust)]
     Task<StockLocationDto> CreateAsync(StockLocationInput input, CancellationToken ct = default);
 
-    /// <summary>Renames or (de)activates; the code never changes. The default location cannot be deactivated. Null when not found.</summary>
+    /// <summary>
+    /// Renames, moves, (de)activates, or says whether it holds stock; the code never changes. The root cannot be moved or deactivated, a
+    /// location cannot go inside itself, an active one cannot sit inside an inactive one, and stock holding cannot be turned off while it
+    /// still has stock or a transfer on the way. Null when not found.
+    /// </summary>
     [RequiresPermission(Permissions.StockAdjust)]
     Task<StockLocationDto?> UpdateAsync(Guid id, StockLocationInput input, CancellationToken ct = default);
 }
 
-internal sealed class StockLocationService(PiranhaCommerceDbContext db) : IStockLocationService
+internal sealed class StockLocationService(PiranhaCommerceDbContext db, IEnumerable<IStockLocationGuard> guards) : IStockLocationService
 {
     public async Task<IReadOnlyList<StockLocationDto>> ListAsync(CancellationToken ct = default)
-        => await db.Set<StockLocation>().AsNoTracking().OrderBy(l => l.Code)
-            .Select(l => new StockLocationDto(l.Id, l.Code, l.Name, l.Active, l.Id == StockLocations.DefaultId)).ToListAsync(ct);
+        => (await db.Set<StockLocation>().AsNoTracking().OrderBy(l => l.Code).ToListAsync(ct)).Select(ToDto).ToList();
 
     public async Task<StockLocationDto?> GetAsync(Guid id, CancellationToken ct = default)
-        => await db.Set<StockLocation>().AsNoTracking().Where(l => l.Id == id)
-            .Select(l => new StockLocationDto(l.Id, l.Code, l.Name, l.Active, l.Id == StockLocations.DefaultId)).FirstOrDefaultAsync(ct);
+        => await db.Set<StockLocation>().AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, ct) is { } l ? ToDto(l) : null;
 
     public async Task<StockLocationDto> CreateAsync(StockLocationInput input, CancellationToken ct = default)
     {
@@ -36,7 +41,10 @@ internal sealed class StockLocationService(PiranhaCommerceDbContext db) : IStock
         if (await db.Set<StockLocation>().AnyAsync(l => l.Code == code, ct))
             throw new PiranhaCommerceConflictException($"A stock location with code '{code}' already exists.");
 
-        var entity = new StockLocation { Code = code, Name = input.Name.Trim(), Active = input.Active };
+        var parent = await ParentAsync(input.ParentId ?? StockLocations.DefaultId, ct);
+        if (input.Active && !parent.Active) throw ParentInactive(parent);
+
+        var entity = new StockLocation { Code = code, Name = input.Name.Trim(), Active = input.Active, ParentId = parent.Id, HoldsStock = input.HoldsStock ?? true };
         db.Add(entity);
         try
         {
@@ -55,14 +63,62 @@ internal sealed class StockLocationService(PiranhaCommerceDbContext db) : IStock
         var entity = await db.Set<StockLocation>().FirstOrDefaultAsync(l => l.Id == id, ct);
         if (entity is null) return null;
         ModelValidator.ValidateOrThrow(input);
-        if (id == StockLocations.DefaultId && !input.Active)
+        var isRoot = id == StockLocations.DefaultId;
+        if (isRoot && !input.Active)
             throw new PiranhaCommerceValidationException(nameof(StockLocationInput.Active), "The default location cannot be deactivated.");
+        if (isRoot && input.ParentId is not null)
+            throw new PiranhaCommerceValidationException(nameof(StockLocationInput.ParentId), "The default location is the top of the tree and cannot be moved inside another.");
+
+        var all = await ListAsync(ct);
+        Guid? parentId = isRoot ? null : input.ParentId ?? entity.ParentId ?? StockLocations.DefaultId;
+        if (parentId is { } chosen)
+        {
+            if (StockLocationTree.SelfAndBelow(all, id).Contains(chosen))
+                throw new PiranhaCommerceValidationException(nameof(StockLocationInput.ParentId), "A location cannot go inside itself or something that is inside it.");
+            var parent = await ParentAsync(chosen, ct);
+            if (input.Active && !parent.Active) throw ParentInactive(parent);
+        }
+
+        var holdsStock = input.HoldsStock ?? entity.HoldsStock;
+        if (entity.Active && !input.Active)
+        {
+            if (all.Any(l => l.ParentId == id && l.Active))
+                throw new PiranhaCommerceValidationException(nameof(StockLocationInput.Active), "Deactivate or move the locations inside this one first.");
+            await EnsureNotNeededAsync(id, nameof(StockLocationInput.Active), ct);
+        }
+        if (entity.HoldsStock && !holdsStock)
+        {
+            if (await db.Set<StockLevel>().AnyAsync(l => l.LocationId == id && l.Quantity != 0, ct))
+                throw new PiranhaCommerceValidationException(nameof(StockLocationInput.HoldsStock), "There is still stock here. Move it or adjust it to zero first.");
+            if (await db.Set<StockTransfer>().AnyAsync(t => t.Status == StockTransferStatus.InTransit && (t.FromLocationId == id || t.ToLocationId == id), ct))
+                throw new PiranhaCommerceValidationException(nameof(StockLocationInput.HoldsStock), "A transfer to or from here is still on the way. Receive or cancel it first.");
+            await EnsureNotNeededAsync(id, nameof(StockLocationInput.HoldsStock), ct);
+        }
 
         entity.Name = input.Name.Trim();
         entity.Active = input.Active;
+        entity.ParentId = parentId;
+        entity.HoldsStock = holdsStock;
         await db.SaveChangesAsync(ct);
         return ToDto(entity);
     }
 
-    private static StockLocationDto ToDto(StockLocation l) => new(l.Id, l.Code, l.Name, l.Active, l.Id == StockLocations.DefaultId);
+    private async Task<StockLocation> ParentAsync(Guid id, CancellationToken ct) =>
+        await db.Set<StockLocation>().AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, ct)
+        ?? throw new PiranhaCommerceValidationException(nameof(StockLocationInput.ParentId), "That location does not exist.");
+
+    private static PiranhaCommerceValidationException ParentInactive(StockLocation parent) =>
+        new(nameof(StockLocationInput.ParentId), $"{parent.Name} is not active, so nothing inside it can be.");
+
+    private async Task EnsureNotNeededAsync(Guid id, string field, CancellationToken ct)
+    {
+        foreach (var guard in guards)
+            if (await guard.WhyNeededAsync(id, ct) is { } why) throw new PiranhaCommerceValidationException(field, why);
+    }
+
+    private static StockLocationDto ToDto(StockLocation l)
+    {
+        var isRoot = l.Id == StockLocations.DefaultId;
+        return new(l.Id, l.Code, l.Name, l.Active, isRoot, isRoot ? null : l.ParentId ?? StockLocations.DefaultId, l.HoldsStock);
+    }
 }

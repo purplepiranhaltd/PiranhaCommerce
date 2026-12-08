@@ -107,6 +107,17 @@ Each product has a quantity (to four decimal places, so goods sold by weight wor
 
 Stock is held per **location**: a warehouse, a shop, a van. A default location always exists and is used whenever a caller names none, so a single-site shop never has to think about locations. Locations are deactivated, never deleted. Each movement records the balance at its own location.
 
+Locations form a **tree** with the default one at the top (admin: Catalog > Locations), so a business can group them as it is organised: stores inside regions, or an online shop and several warehouses side by side.
+
+- Each location, the top one included, either **holds stock** or only groups others. Adjustments and transfers are refused at one that does not hold stock.
+- `POST` and `PUT /stock-locations` take `parentId` and `holdsStock`. Leave them out and a new location goes under the top one and holds stock; an update leaves them as they were.
+- **Holds stock** cannot be turned off while the location still has stock, or has a transfer on the way to or from it.
+- A location cannot be moved inside itself or anything inside it, and the top one cannot be moved or deactivated. To deactivate a location, first deactivate or move those inside it.
+- Online orders take stock from `PiranhaCommerce:Ecommerce:StockLocationId` (the top location when empty), so that one must stay active and hold stock. To stop the top location holding stock, point the setting at another first.
+- The stock column of an import and export is the top location's, so remove it if that location holds no stock.
+
+Grouping does not yet change who may do what: staff limits (below) name each location itself.
+
 ### Low stock alerts
 
 The Low stock page (`GET /stock/low?threshold=`) lists what is at or below a level when someone looks. To be **told**, set `PiranhaCommerce:Ecommerce:LowStockAlertLevel` (for example `5`) and `PiranhaCommerce:Ecommerce:AlertEmail` (one or more addresses, comma-separated), with an email package registered. The shop then emails that address one digest of the products that have newly run low.

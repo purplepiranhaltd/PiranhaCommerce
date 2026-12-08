@@ -577,6 +577,8 @@ internal sealed class CatalogTransferService(
         var current = await db.Set<StockLevel>().AsNoTracking().Where(l => l.ProductId == productId && l.LocationId == StockLocations.DefaultId).Select(l => (decimal?)l.Quantity).FirstOrDefaultAsync(ct) ?? 0m;
         var delta = target - current;
         if (delta == 0) return;
+        if (!await db.Set<StockLocation>().AnyAsync(l => l.Id == StockLocations.DefaultId && l.HoldsStock, ct))
+            throw new RowProblem("Import changes stock at the default location, which does not hold stock. Remove the stock column.");
         // Set to a target, so a repeated row changes nothing. The movement is in the ledger like any other change.
         await stock.EnsureLevelsAsync([productId], StockLocations.DefaultId, ct);
         await stock.ApplyInTransactionAsync([new StockChange(productId, delta, "Import", reference, row.Sku)], StockLocations.DefaultId, allowNegative: false, request.Actor, ct);

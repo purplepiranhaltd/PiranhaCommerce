@@ -175,7 +175,10 @@ internal sealed class CatalogModelContributor : IModelContributor
             e.Property(l => l.Code).HasMaxLength(30).IsRequired();
             e.Property(l => l.Name).HasMaxLength(200).IsRequired();
             e.HasIndex(l => l.Code).IsUnique(); // stored upper-case, so this is case-insensitive on every provider
-            e.HasData(new StockLocation { Id = StockLocations.DefaultId, Code = StockLocations.DefaultCode, Name = "Main", Active = true });
+            // The database default keeps locations that existed before the tree holding stock; EF always sends the value itself.
+            e.Property(l => l.HoldsStock).HasDefaultValue(true).ValueGeneratedNever();
+            e.HasOne<StockLocation>().WithMany().HasForeignKey(l => l.ParentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasData(new StockLocation { Id = StockLocations.DefaultId, Code = StockLocations.DefaultCode, Name = "Main", Active = true, HoldsStock = true });
         });
 
         b.Entity<StockLevel>(e =>

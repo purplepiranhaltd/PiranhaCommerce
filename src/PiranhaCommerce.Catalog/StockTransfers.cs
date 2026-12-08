@@ -285,6 +285,8 @@ internal sealed class StockTransferService(PiranhaCommerceDbContext db, IStockSe
         var to = locations.FirstOrDefault(l => l.Id == input.ToLocationId) ?? throw new PiranhaCommerceValidationException(nameof(StockTransferInput.ToLocationId), "That location does not exist.");
         if (!from.Active) throw new PiranhaCommerceValidationException(nameof(StockTransferInput.FromLocationId), "That location is not active.");
         if (!to.Active) throw new PiranhaCommerceValidationException(nameof(StockTransferInput.ToLocationId), "That location is not active.");
+        if (!from.HoldsStock) throw new PiranhaCommerceValidationException(nameof(StockTransferInput.FromLocationId), "That location does not hold stock.");
+        if (!to.HoldsStock) throw new PiranhaCommerceValidationException(nameof(StockTransferInput.ToLocationId), "That location does not hold stock.");
         await RequireAtAsync(actor, from.Id, from.Code, "send stock from it", ct);
 
         var ids = input.Lines.Select(l => l.ProductId).ToList();
