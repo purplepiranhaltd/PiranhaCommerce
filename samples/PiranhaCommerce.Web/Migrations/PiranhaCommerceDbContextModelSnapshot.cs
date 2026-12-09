@@ -3033,6 +3033,9 @@ namespace PiranhaCommerce.Web.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("int");
 
+                    b.Property<bool>("LocationsAnswerReturnRequests")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Rule")
                         .IsRequired()
                         .HasMaxLength(50)

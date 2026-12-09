@@ -62,7 +62,7 @@ public interface IDisputeService
     /// Sends evidence for an open dispute through its provider. Validation error when the provider cannot take evidence from here, nothing is
     /// filled in, or the dispute has already been answered; conflict when it is no longer open. Null when the dispute does not exist.
     /// </summary>
-    [RequiresPermission(Permissions.OrdersRefund)]
+    [RequiresPermission(Permissions.OrdersRefundEverywhere)]
     Task<PaymentDisputeDto?> SubmitEvidenceAsync(Guid disputeId, DisputeEvidenceInput input, CancellationToken ct = default);
 
     /// <param name="status">null for all. Newest first.</param>
@@ -78,20 +78,20 @@ public interface IDisputeService
     /// Attaches a PDF, JPEG or PNG document (one per kind) to an open dispute whose evidence has not been sent. It goes to the provider with the next save or send.
     /// Validation error for a wrong type, an empty or too big file; conflict when the dispute is decided, the evidence has been sent, or there is one of that kind already. Null when the dispute does not exist.
     /// </summary>
-    [RequiresPermission(Permissions.OrdersRefund)]
+    [RequiresPermission(Permissions.OrdersRefundEverywhere)]
     Task<DisputeFileDto?> AddFileAsync(Guid disputeId, DisputeEvidenceKind kind, Stream content, string fileName, string? actor, CancellationToken ct = default);
 
     Task<DisputeFileDownload?> OpenFileAsync(Guid disputeId, Guid fileId, CancellationToken ct = default);
 
     /// <summary>Removes a document; conflict once the evidence has been sent.</summary>
-    [RequiresPermission(Permissions.OrdersRefund)]
+    [RequiresPermission(Permissions.OrdersRefundEverywhere)]
     Task<bool> DeleteFileAsync(Guid disputeId, Guid fileId, CancellationToken ct = default);
 
     /// <summary>How many are still open (for a badge).</summary>
     Task<int> OpenCountAsync(CancellationToken ct = default);
 }
 
-internal sealed partial class DisputeService(PiranhaCommerceDbContext db, IEnumerable<IDisputeEvidenceGateway> evidenceGateways, IFileStore files, IOptions<DisputeFileOptions> fileOptions) : IDisputeService
+internal sealed partial class DisputeService(PiranhaCommerceDbContext db, IEnumerable<IDisputeEvidenceGateway> evidenceGateways, IFileStore files, IOptions<DisputeFileOptions> fileOptions, OrderAccess access) : IDisputeService
 {
     public async Task<PaymentDisputeDto?> SubmitEvidenceAsync(Guid disputeId, DisputeEvidenceInput input, CancellationToken ct = default)
     {
@@ -136,7 +136,7 @@ internal sealed partial class DisputeService(PiranhaCommerceDbContext db, IEnume
 
     public async Task<IReadOnlyList<PaymentDisputeDto>?> ListForOrderAsync(Guid orderId, CancellationToken ct = default)
     {
-        if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
+        if (!await access.SeesAsync(orderId, ct)) return null;
         var rows = await db.Set<PaymentDispute>().AsNoTracking().Where(d => d.OrderId == orderId).OrderByDescending(d => d.OpenedUtc).ThenBy(d => d.Id).ToListAsync(ct);
         return await ToDtosAsync(rows, ct);
     }

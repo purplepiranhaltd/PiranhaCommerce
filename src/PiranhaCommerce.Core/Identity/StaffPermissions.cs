@@ -112,6 +112,9 @@ public sealed class StaffAccess
     public bool Has(string key) => key switch
     {
         Identity.Permissions.StaffManageEverywhere => ManagesStaffEverywhere,
+        Identity.Permissions.OrdersViewEverywhere => HasEverywhere(Identity.Permissions.OrdersView),
+        Identity.Permissions.OrdersFulfilEverywhere => HasEverywhere(Identity.Permissions.OrdersFulfil),
+        Identity.Permissions.OrdersRefundEverywhere => HasEverywhere(Identity.Permissions.OrdersView) && Has(Identity.Permissions.OrdersRefund),
         Identity.Permissions.Administrator => IsAdministrator,
         Identity.Permissions.Access => IsAdministrator || Permissions.Count > 0,
         Identity.Permissions.SignedIn => SignedIn,

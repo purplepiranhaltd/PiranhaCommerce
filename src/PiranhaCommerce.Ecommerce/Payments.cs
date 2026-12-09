@@ -96,11 +96,11 @@ public interface IPaymentService
     /// Records money received. Conflict when it would take the order past its total, the order is cancelled, or the provider
     /// reference was already recorded. Null when the order does not exist.
     /// </summary>
-    [RequiresPermission(Permissions.OrdersFulfil)]
+    [RequiresPermission(Permissions.OrdersFulfilEverywhere)]
     Task<PaymentDto?> RecordPaymentAsync(Guid orderId, PaymentInput input, string? actor = null, CancellationToken ct = default);
 
     /// <summary>Records money returned. Conflict when it would return more than has been received. Null when the order does not exist.</summary>
-    [RequiresPermission(Permissions.OrdersRefund)]
+    [RequiresPermission(Permissions.OrdersRefundEverywhere)]
     Task<PaymentDto?> RecordRefundAsync(Guid orderId, PaymentInput input, string? actor = null, CancellationToken ct = default);
 
     /// <summary>
@@ -108,17 +108,17 @@ public interface IPaymentService
     /// order a refund. Never more than the voucher paid and has not already been returned (cancelling counts), nor more than is refundable.
     /// Conflict when the order was not paid with a voucher or the amount is too much. Null when the order does not exist.
     /// </summary>
-    [RequiresPermission(Permissions.OrdersRefund)]
+    [RequiresPermission(Permissions.OrdersRefundEverywhere)]
     Task<PaymentDto?> RefundToVoucherAsync(Guid orderId, RefundToVoucherInput input, string? actor = null, CancellationToken ct = default);
 }
 
-internal sealed class PaymentService(PiranhaCommerceDbContext db, IEnumerable<IPaymentProvider> providers, IEnumerable<IPaymentGateway> gateways, OrderMailer mailer, IEventPublisher? events = null) : IPaymentService
+internal sealed class PaymentService(PiranhaCommerceDbContext db, IEnumerable<IPaymentProvider> providers, IEnumerable<IPaymentGateway> gateways, OrderMailer mailer, OrderAccess access, IEventPublisher? events = null) : IPaymentService
 {
     public IReadOnlyList<PaymentProviderDto> Providers() => providers.Select(p => new PaymentProviderDto(p.Name, p.DisplayName, gateways.Any(g => g.Name == p.Name), gateways.OfType<IRefundingGateway>().Any(g => g.Name == p.Name))).OrderBy(p => p.Name).ToList();
 
     public async Task<IReadOnlyList<PaymentDto>?> ListAsync(Guid orderId, CancellationToken ct = default)
     {
-        if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
+        if (!await access.SeesAsync(orderId, ct)) return null;
         return await db.Set<Payment>().AsNoTracking().Where(p => p.OrderId == orderId).OrderBy(p => p.CreatedUtc).ThenBy(p => p.Id)
             .Select(p => new PaymentDto(p.Id, p.OrderId, p.Kind, p.Provider, p.Amount, p.Currency, p.Reference, p.Note, p.Actor, p.CreatedUtc))
             .ToListAsync(ct);

@@ -20,11 +20,11 @@ Changes take effect within seconds, without the person signing in again, because
 
 ## Roles at a location
 
-The roles chosen for a person are for the **whole business**. Where you have more than one [location](catalogue.md#locations), open the person on **Staff > People** to say where their stock work applies.
+The roles chosen for a person are for the **whole business**. Where you have more than one [location](catalogue.md#locations), open the person on **Staff > People** to say where their stock and order work applies.
 
-- **The stock permissions in their roles apply at every location** is ticked to begin with. Untick it for someone who should only work with stock at the places you list. Everything else in their roles still applies.
+- **The stock and order permissions in their roles apply at every location** is ticked to begin with. Untick it for someone who should only work at the places you list. Everything else in their roles still applies. Unticked, a whole-business role no longer lets them see all orders or open the baskets, vouchers and payments pages: they see the orders of the places listed.
 - **Add a location** gives a role at one place, optionally **and every location inside it**: a regional manager gets their region and passes it down to its stores; a shop assistant gets just their shop. Someone can have several.
-- A role given at a location counts there **only for its per-location permissions**, `stock.adjust`, `stock.transfer` and `staff.manage`, and for what those include (seeing the catalogue). Any other permission in the same role does nothing unless the person also holds the role for the whole business.
+- A role given at a location counts there **only for its per-location permissions**, `stock.adjust`, `stock.transfer`, `staff.manage`, `orders.view` and `orders.fulfil`, and for what those include (seeing the catalogue, seeing orders). Any other permission in the same role does nothing unless the person also holds the role for the whole business.
 - The menu and pages show what a person can do somewhere. Whether they can do it at a particular place is checked when they try, in the admin, the API and imports alike.
 - An import's stock column writes to the top location, so it needs `stock.adjust` there.
 - **Administrators** can always do everything everywhere, and cannot be limited.
@@ -51,10 +51,10 @@ On the API the same rules apply to the caller. `GET` and `PUT /staff/{userId}/as
 | `prices.manage` | Change prices, price breaks, group prices, discounts, sales and promotions. |
 | `stock.adjust` | Adjust stock and manage stock locations. Per location. |
 | `stock.transfer` | Send, receive and cancel stock transfers. Per location. |
-| `orders.view` | See orders, vouchers, disputes, return requests and unreconciled payments. |
+| `orders.view` | See orders. Per location: at a location, the orders that location supplies. Held for the whole business it also shows baskets, vouchers, disputes and unreconciled payments. |
 | `orders.create` | Place an order on a customer's behalf. |
-| `orders.fulfil` | Move an order through its stages, ship it, record a payment or a return, and decide return requests. |
-| `orders.refund` | Refund, handle disputes and resolve unreconciled payments. |
+| `orders.fulfil` | Move an order through its stages, ship it and record a return. Per location: at a location, only the items that location supplies. Held for the whole business it also cancels orders, records and starts payments, and decides return requests (or at a location, when the shop allows that). |
+| `orders.refund` | Refund, handle disputes and resolve unreconciled payments. Whole business only: it needs `orders.view` for the whole business too. |
 | `vouchers.manage` | Issue and change gift vouchers. |
 | `customers.view` | See customers, groups, reviews and wishlists. |
 | `customers.manage` | Change customers, groups and sign-in state; erase a customer. |
@@ -68,6 +68,10 @@ On the API the same rules apply to the caller. `GET` and `PUT /staff/{userId}/as
 Some permissions include another, so you do not need to tick both: editing the catalogue, adjusting or transferring stock, and managing prices all include seeing the catalogue; creating, fulfilling or refunding orders and managing vouchers include seeing orders; managing customers and moderating reviews include seeing customers.
 
 Reading is controlled too. Someone with only `orders.fulfil` sees orders but not the catalogue, customers or reports. The shipping, tax and email-template pages are visible to any member of staff who has at least one permission, but only `settings.manage` can change them. A page or endpoint that names no permission at all is for administrators only.
+
+### Orders at a location
+
+Orders follow the stock (see [Who sees and sends an order](catalogue.md#who-sees-and-sends-an-order)). Give someone `orders.view` and `orders.fulfil` in a role **at a location** and they work with the orders that location supplies. Someone who holds them for the whole business (or ticks "apply at every location") sees every order, and the shop itself (the storefront, an order expiring, a till) is never limited. Refunding, cancelling a whole order, taking payments and the wider pages need the permission for the whole business. Answering return requests does too, unless the shop allows locations to (see the same page).
 
 ## The API
 

@@ -31,6 +31,9 @@ public static class PermissionPolicies
     public const string WebhooksManage = Prefix + Permissions.WebhooksManage;
     public const string StaffManage = Prefix + Permissions.StaffManage;
     public const string StaffManageEverywhere = Prefix + Permissions.StaffManageEverywhere;
+    public const string OrdersViewEverywhere = Prefix + Permissions.OrdersViewEverywhere;
+    public const string OrdersFulfilEverywhere = Prefix + Permissions.OrdersFulfilEverywhere;
+    public const string OrdersRefundEverywhere = Prefix + Permissions.OrdersRefundEverywhere;
     public const string Access = Prefix + Permissions.Access;
     public const string Administrator = Prefix + Permissions.Administrator;
     public const string SignedIn = Prefix + Permissions.SignedIn;

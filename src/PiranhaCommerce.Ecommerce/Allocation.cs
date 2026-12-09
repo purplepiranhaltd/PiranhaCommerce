@@ -25,6 +25,9 @@ public class SupplySettings
 {
     public int Id { get; set; }
     public required string Rule { get; set; }
+
+    /// <summary>Staff who fulfil orders at a location may answer buyers' return requests for the items that location supplies. Off: only whole-business staff.</summary>
+    public bool LocationsAnswerReturnRequests { get; set; }
 }
 
 /// <summary>How much of one order line was taken from one location, and how much of that has been sent.</summary>
@@ -151,11 +154,13 @@ public sealed record AllocationRuleDto(string Key, string Title, string Descript
 public sealed record SupplyLocationDto(Guid LocationId, string Code, string Name, int? Rank);
 
 /// <param name="Locations">Every location that is active and holds stock; those that supply first, in order.</param>
-public sealed record OnlineSupplyDto(string Rule, IReadOnlyList<AllocationRuleDto> Rules, IReadOnlyList<SupplyLocationDto> Locations);
+/// <param name="LocationsAnswerReturnRequests">Staff at a location may answer return requests for the items it supplies.</param>
+public sealed record OnlineSupplyDto(string Rule, IReadOnlyList<AllocationRuleDto> Rules, IReadOnlyList<SupplyLocationDto> Locations, bool LocationsAnswerReturnRequests = false);
 
 /// <param name="LocationIds">The locations that supply online orders, most preferred first.</param>
 /// <param name="Rule">The key of the rule to use; unchanged when left out.</param>
-public sealed record OnlineSupplyInput(IReadOnlyList<Guid> LocationIds, string? Rule = null);
+/// <param name="LocationsAnswerReturnRequests">Whether staff at a location may answer return requests for its items; unchanged when left out.</param>
+public sealed record OnlineSupplyInput(IReadOnlyList<Guid> LocationIds, string? Rule = null, bool? LocationsAnswerReturnRequests = null);
 
 public interface IOnlineSupplyService
 {
@@ -176,7 +181,8 @@ internal sealed class OnlineSupplyService(
             .Select(l => new SupplyLocationDto(l.Id, l.Code, l.Name, supplying.IndexOf(l.Id) is var i and >= 0 ? i + 1 : null))
             .OrderBy(l => l.Rank ?? int.MaxValue).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var rule = await OnlineSupply.RuleAsync(db, rules, ct);
-        return new(rule.Key, rules.Select(r => new AllocationRuleDto(r.Key, r.Title, r.Description)).ToList(), locations);
+        var answer = await db.Set<SupplySettings>().AsNoTracking().Select(s => s.LocationsAnswerReturnRequests).FirstOrDefaultAsync(ct);
+        return new(rule.Key, rules.Select(r => new AllocationRuleDto(r.Key, r.Title, r.Description)).ToList(), locations, answer);
     }
 
     public async Task<OnlineSupplyDto> SaveAsync(OnlineSupplyInput input, CancellationToken ct = default)
@@ -198,11 +204,12 @@ internal sealed class OnlineSupplyService(
             await KeepWhereOpenOrdersCameFromAsync(ct);
             await db.Set<SupplyLocation>().ExecuteDeleteAsync(ct);
             for (var i = 0; i < wanted.Count; i++) db.Add(new SupplyLocation { LocationId = wanted[i], Rank = i + 1 });
-            if (input.Rule is { } rule)
+            if (input.Rule is not null || input.LocationsAnswerReturnRequests is not null)
             {
                 var settings = await db.Set<SupplySettings>().FirstOrDefaultAsync(ct);
-                if (settings is null) db.Add(new SupplySettings { Id = 1, Rule = rule });
-                else settings.Rule = rule;
+                if (settings is null) db.Add(settings = new SupplySettings { Id = 1, Rule = input.Rule ?? (await OnlineSupply.RuleAsync(db, rules, ct)).Key });
+                if (input.Rule is { } rule) settings.Rule = rule;
+                if (input.LocationsAnswerReturnRequests is { } answer) settings.LocationsAnswerReturnRequests = answer;
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
@@ -234,7 +241,7 @@ internal sealed class OnlineSupplyService(
     private async Task<string> DescribeAsync(CancellationToken ct)
     {
         var current = await GetAsync(ct);
-        return $"{current.Rule}: {string.Join(", ", current.Locations.Where(l => l.Rank is not null).Select(l => l.Code))}";
+        return $"{current.Rule}: {string.Join(", ", current.Locations.Where(l => l.Rank is not null).Select(l => l.Code))}{(current.LocationsAnswerReturnRequests ? "; locations answer return requests" : "")}";
     }
 }
 

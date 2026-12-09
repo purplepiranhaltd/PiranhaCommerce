@@ -48,12 +48,12 @@ public interface IOrderService
 internal sealed partial class OrderService(
     PiranhaCommerceDbContext db, IStockService stock, ICustomerService customers, IOptions<EcommerceOptions> options,
     IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules,
-    IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
+    OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
     public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false)
     {
         var (p, size) = Paging.Normalize(page, pageSize);
-        var query = db.Set<Order>().AsNoTracking().AsQueryable();
+        var query = await access.VisibleAsync(db.Set<Order>().AsNoTracking(), ct);
         if (stage is { } s) query = query.Where(o => o.Stage == s);
         if (awaitingAllocation) query = query.Where(o => o.AwaitingAllocation && (o.Stage == OrderStage.Placed || o.Stage == OrderStage.Processing));
         if (!string.IsNullOrWhiteSpace(search))
@@ -97,11 +97,16 @@ internal sealed partial class OrderService(
             p, size, total);
     }
 
+    // Staff see only what their location supplies; an order outside their area is "not found".
     public async Task<OrderDto?> GetAsync(Guid id, CancellationToken ct = default)
-        => await WithPaymentsAsync(await db.Set<Order>().AsNoTracking().Include(o => o.Lines).Include(o => o.Discounts).AsSplitQuery().FirstOrDefaultAsync(o => o.Id == id, ct), ct);
+        => await WithPaymentsAsync(await (await access.VisibleAsync(db.Set<Order>().AsNoTracking(), ct)).Include(o => o.Lines).Include(o => o.Discounts).AsSplitQuery().FirstOrDefaultAsync(o => o.Id == id, ct), ct);
 
     public async Task<OrderDto?> GetByNumberAsync(long number, CancellationToken ct = default)
-        => await WithPaymentsAsync(await db.Set<Order>().AsNoTracking().Include(o => o.Lines).Include(o => o.Discounts).AsSplitQuery().FirstOrDefaultAsync(o => o.Number == number, ct), ct);
+        => await WithPaymentsAsync(await (await access.VisibleAsync(db.Set<Order>().AsNoTracking(), ct)).Include(o => o.Lines).Include(o => o.Discounts).AsSplitQuery().FirstOrDefaultAsync(o => o.Number == number, ct), ct);
+
+    // For the work itself (placing an order, moving it on), which has already been allowed and answers with the order whatever it supplies.
+    private async Task<OrderDto?> ReadAsync(Guid id, CancellationToken ct)
+        => await WithPaymentsAsync(await db.Set<Order>().AsNoTracking().Include(o => o.Lines).Include(o => o.Discounts).AsSplitQuery().FirstOrDefaultAsync(o => o.Id == id, ct), ct);
 
     private async Task<(decimal Paid, decimal Refunded)> PaymentSumsAsync(Guid orderId, CancellationToken ct)
     {
@@ -129,7 +134,7 @@ internal sealed partial class OrderService(
 
         var basket = await db.Set<Basket>().AsNoTracking().Where(b => b.Id == basketId).Select(b => new { b.Status, b.OrderId }).FirstOrDefaultAsync(ct);
         if (basket is null) return null;
-        if (basket.Status == BasketStatus.CheckedOut) return await GetAsync(basket.OrderId!.Value, ct); // already done: same answer again
+        if (basket.Status == BasketStatus.CheckedOut) return await ReadAsync(basket.OrderId!.Value, ct); // already done: same answer again
 
         if (input.CustomerId is { } customerId && await customers.GetAsync(customerId, ct) is null)
             throw new PiranhaCommerceValidationException(nameof(CheckoutInput.CustomerId), "That customer does not exist.");
@@ -351,7 +356,7 @@ internal sealed partial class OrderService(
             // Someone else checked this basket out between our check and our claim. Their order is the answer.
             db.ChangeTracker.Clear();
             var winner = await db.Set<Basket>().AsNoTracking().Where(b => b.Id == basketId).Select(b => b.OrderId).FirstOrDefaultAsync(ct);
-            if (winner is { } id) return await GetAsync(id, ct);
+            if (winner is { } id) return await ReadAsync(id, ct);
             throw new PiranhaCommerceConflictException("This basket is being checked out. Try again in a moment.");
         }
         catch (DbUpdateException)
@@ -360,7 +365,7 @@ internal sealed partial class OrderService(
             throw new PiranhaCommerceConflictException("The order could not be placed because something in the basket changed. Please try again.");
         }
 
-        var placed = await GetAsync(orderId, ct);
+        var placed = await ReadAsync(orderId, ct);
         if (placed is not null && options.Value.SendOrderConfirmations)
         {
             // After the commit, and never able to fail the order: the order exists whether or not the email goes.
@@ -370,8 +375,33 @@ internal sealed partial class OrderService(
         return placed;
     }
 
-    public Task<OrderDto?> ChangeStageAsync(Guid id, OrderStage to, string? actor = null, CancellationToken ct = default) =>
-        ChangeStageCoreAsync(id, to, actor, onlyIfUnpaid: false, ct);
+    public async Task<OrderDto?> ChangeStageAsync(Guid id, OrderStage to, string? actor = null, CancellationToken ct = default)
+    {
+        if (!await access.SeesAsync(id, ct)) return null;
+        await EnsureMayMoveAsync(id, to, ct);
+        return await ChangeStageCoreAsync(id, to, actor, onlyIfUnpaid: false, ct);
+    }
+
+    // Orders follow the stock. Someone who fulfils at some locations only may start work on an order they supply, and complete it once
+    // everything left to send is theirs; cancelling gives back stock and money everywhere, so that is for someone who fulfils everywhere.
+    private async Task EnsureMayMoveAsync(Guid id, OrderStage to, CancellationToken ct)
+    {
+        if (await access.FulfilsEverywhereAsync(ct)) return;
+        if (to == OrderStage.Cancelled)
+            throw new PiranhaCommerceForbiddenException("Cancelling a whole order needs the right to fulfil orders at every location.");
+
+        var rows = await OnlineSupply.AllocationsAsync(db, options.Value, id, ct);
+        if (to == OrderStage.Completed)
+        {
+            foreach (var place in rows.Where(a => a.QuantityShipped < a.Quantity).Select(a => a.LocationId).Distinct())
+                if (!await access.MayFulfilAtAsync(place, ct))
+                    throw new PiranhaCommerceForbiddenException("Some of this order is still to be sent from a location you do not fulfil orders for, so you cannot mark it complete.");
+            return;
+        }
+        foreach (var place in rows.Select(a => a.LocationId).Distinct())
+            if (await access.MayFulfilAtAsync(place, ct)) return;
+        throw new PiranhaCommerceForbiddenException("You can only move on orders that your own location supplies.");
+    }
 
     /// <param name="onlyIfUnpaid">Used by expiry: the order must still be at Placed and have no payment at all, checked after its row is held.</param>
     private async Task<OrderDto?> ChangeStageCoreAsync(Guid id, OrderStage to, string? actor, bool onlyIfUnpaid, CancellationToken ct)
@@ -521,7 +551,7 @@ internal sealed partial class OrderService(
             throw new PiranhaCommerceConflictException("The order could not be updated. Please try again.");
         }
         if (to == OrderStage.Cancelled) await mailer.CancelledAsync(id, ct); // only the caller that moved the stage gets here
-        return await GetAsync(id, ct);
+        return await ReadAsync(id, ct);
     }
 
     /// <summary>The chosen active method; required when the store has any active method, ignored (free) when it has none.</summary>

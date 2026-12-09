@@ -3024,6 +3024,9 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("LocationsAnswerReturnRequests")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Rule")
                         .IsRequired()
                         .HasMaxLength(50)

@@ -21,7 +21,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
 
         // Baskets sit behind the same API authorisation as everything else: there is no storefront identity yet, so a storefront
         // backend calls with its own token and keeps the (unguessable) basket id for the shopper. See docs/roadmap.md.
-        var baskets = api.MapGroup("/baskets").WithTags("Baskets").RequirePermission(Permissions.OrdersView);
+        var baskets = api.MapGroup("/baskets").WithTags("Baskets").RequirePermission(Permissions.OrdersViewEverywhere);
 
         baskets.MapPost("/", async (BasketCreateInput? input, IBasketService svc, CancellationToken ct) =>
             {
@@ -94,7 +94,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
                 await svc.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound())
             .RequirePermission(Permissions.SettingsManage);
 
-        var vouchers = api.MapGroup("/vouchers").WithTags("Gift vouchers").RequirePermission(Permissions.OrdersView);
+        var vouchers = api.MapGroup("/vouchers").WithTags("Gift vouchers").RequirePermission(Permissions.OrdersViewEverywhere);
 
         vouchers.MapGet("/", async (int? page, int? pageSize, string? search, IVoucherService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListAsync(page, pageSize, search, ct)));
@@ -204,13 +204,13 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
         orders.MapPost("/{id:guid}/payments", async (Guid id, PaymentInput input, IPaymentService svc, HttpContext http, CancellationToken ct) =>
                 await svc.RecordPaymentAsync(id, input, http.User.FindFirst("email")?.Value, ct) is { } p
                     ? Results.Created($"/api/v1/orders/{id}/payments/{p.Id}", p) : Results.NotFound())
-            .RequirePermission(Permissions.OrdersFulfil);
+            .RequirePermission(Permissions.OrdersFulfilEverywhere);
 
-        var disputes = api.MapGroup("/disputes").WithTags("Payments").RequirePermission(Permissions.OrdersView);
+        var disputes = api.MapGroup("/disputes").WithTags("Payments").RequirePermission(Permissions.OrdersViewEverywhere);
         disputes.MapGet("/", async (DisputeStatus? status, int? page, int? pageSize, IDisputeService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListAsync(status, page, pageSize, ct)));
         disputes.MapPost("/{id:guid}/evidence", async (Guid id, DisputeEvidenceInput input, IDisputeService svc, CancellationToken ct) =>
-            await svc.SubmitEvidenceAsync(id, input, ct) is { } d ? Results.Ok(d) : Results.NotFound()).RequirePermission(Permissions.OrdersRefund);
+            await svc.SubmitEvidenceAsync(id, input, ct) is { } d ? Results.Ok(d) : Results.NotFound()).RequirePermission(Permissions.OrdersRefundEverywhere);
         disputes.MapGet("/{id:guid}/files", async (Guid id, IDisputeService svc, CancellationToken ct) =>
             await svc.ListFilesAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound());
         // multipart/form-data with a file; kind says what it is evidence of (Receipt, ShippingDocumentation, CustomerCommunication, ...).
@@ -220,7 +220,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
                 var actor = http.User.FindFirst("email")?.Value;
                 return await svc.AddFileAsync(id, kind, stream, file.FileName, actor, ct) is { } f
                     ? Results.Created($"/api/v1/disputes/{id}/files/{f.Id}", f) : Results.NotFound();
-            }).RequirePermission(Permissions.OrdersRefund).DisableAntiforgery();
+            }).RequirePermission(Permissions.OrdersRefundEverywhere).DisableAntiforgery();
         disputes.MapGet("/{id:guid}/files/{fileId:guid}", async (Guid id, Guid fileId, IDisputeService svc, HttpContext http, CancellationToken ct) =>
             {
                 var download = await svc.OpenFileAsync(id, fileId, ct);
@@ -229,7 +229,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
                 return Results.File(download.Content, download.ContentType, download.FileName);
             });
         disputes.MapDelete("/{id:guid}/files/{fileId:guid}", async (Guid id, Guid fileId, IDisputeService svc, CancellationToken ct) =>
-            await svc.DeleteFileAsync(id, fileId, ct) ? Results.NoContent() : Results.NotFound()).RequirePermission(Permissions.OrdersRefund);
+            await svc.DeleteFileAsync(id, fileId, ct) ? Results.NoContent() : Results.NotFound()).RequirePermission(Permissions.OrdersRefundEverywhere);
         orders.MapGet("/{id:guid}/disputes", async (Guid id, IDisputeService svc, CancellationToken ct) =>
             await svc.ListForOrderAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound());
 
@@ -250,21 +250,21 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
                 var payment = await svc.RefundToVoucherAsync(id, input, http.User.FindFirst("email")?.Value, ct);
                 return payment is null ? Results.NotFound() : Results.Created($"/api/v1/orders/{id}/payments", payment);
             })
-            .RequirePermission(Permissions.OrdersRefund);
+            .RequirePermission(Permissions.OrdersRefundEverywhere);
 
         orders.MapPost("/{id:guid}/refunds", async (Guid id, PaymentInput input, IPaymentService svc, HttpContext http, CancellationToken ct) =>
                 await svc.RecordRefundAsync(id, input, http.User.FindFirst("email")?.Value, ct) is { } p
                     ? Results.Created($"/api/v1/orders/{id}/payments/{p.Id}", p) : Results.NotFound())
-            .RequirePermission(Permissions.OrdersRefund);
+            .RequirePermission(Permissions.OrdersRefundEverywhere);
 
         orders.MapPost("/{id:guid}/payments/start", async (Guid id, StartPaymentInput input, IGatewayService svc, CancellationToken ct) =>
                 await svc.StartAsync(id, input.Provider, ct) is { } s ? Results.Ok(s) : Results.NotFound())
-            .RequirePermission(Permissions.OrdersFulfil);
+            .RequirePermission(Permissions.OrdersFulfilEverywhere);
 
         // Refunds through the provider itself (money goes back to the buyer's card), booked as a normal refund.
         orders.MapPost("/{id:guid}/payments/{paymentId:guid}/refund", async (Guid id, Guid paymentId, RefundStartInput input, IGatewayService svc, HttpContext http, CancellationToken ct) =>
                 await svc.RefundAsync(id, paymentId, input, http.User.FindFirst("email")?.Value, ct) is { } r ? Results.Ok(r) : Results.NotFound())
-            .RequirePermission(Permissions.OrdersRefund);
+            .RequirePermission(Permissions.OrdersRefundEverywhere);
 
         orders.MapGet("/{id:guid}/allocations", async (Guid id, IFulfilmentService svc, CancellationToken ct) =>
             await svc.ListAllocationsAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound());
@@ -316,7 +316,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
             .AllowAnonymous().WithTags("Payments");
 
         // Money a gateway confirmed that could not be booked against an order: the list a person works through.
-        var unreconciled = api.MapGroup("/unreconciled-payments").WithTags("Payments").RequirePermission(Permissions.OrdersView);
+        var unreconciled = api.MapGroup("/unreconciled-payments").WithTags("Payments").RequirePermission(Permissions.OrdersViewEverywhere);
 
         unreconciled.MapGet("/", async (int? page, int? pageSize, bool? resolved, IUnreconciledPaymentService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListAsync(page, pageSize, resolved ?? false, ct)));
@@ -328,13 +328,13 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
 
         unreconciled.MapPost("/{id:guid}/resolve", async (Guid id, ResolveUnreconciledInput input, IUnreconciledPaymentService svc, HttpContext http, CancellationToken ct) =>
                 await svc.ResolveAsync(id, input, http.User.FindFirst("email")?.Value, ct) is { } u ? Results.Ok(u) : Results.NotFound())
-            .RequirePermission(Permissions.OrdersRefund);
+            .RequirePermission(Permissions.OrdersRefundEverywhere);
 
         unreconciled.MapPost("/{id:guid}/retry", async (Guid id, IUnreconciledPaymentService svc, HttpContext http, CancellationToken ct) =>
                 await svc.RetryAsync(id, http.User.FindFirst("email")?.Value, ct) is { } u ? Results.Ok(u) : Results.NotFound())
-            .RequirePermission(Permissions.OrdersRefund);
+            .RequirePermission(Permissions.OrdersRefundEverywhere);
 
-        api.MapGet("/payment-providers", (IPaymentService svc) => Results.Ok(svc.Providers())).WithTags("Payments").RequirePermission(Permissions.OrdersView);
+        api.MapGet("/payment-providers", (IPaymentService svc) => Results.Ok(svc.Providers())).WithTags("Payments").RequirePermission(Permissions.OrdersViewEverywhere);
 
         orders.MapPost("/{id:guid}/stage", async (Guid id, OrderStageInput input, IOrderService svc, HttpContext http, CancellationToken ct) =>
                 await svc.ChangeStageAsync(id, input.Stage, http.User.FindFirst("email")?.Value, ct) is { } o ? Results.Ok(o) : Results.NotFound())

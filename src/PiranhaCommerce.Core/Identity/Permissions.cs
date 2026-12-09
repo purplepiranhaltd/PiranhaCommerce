@@ -49,6 +49,15 @@ public static class Permissions
     /// <summary>Not assignable: held by someone who manages staff for the whole business, not just a location. Needed for roles and API keys.</summary>
     public const string StaffManageEverywhere = "staff.manage.everywhere";
 
+    /// <summary>Not assignable: orders.view held at every location, so the whole business's orders, baskets, vouchers, disputes and payments may be seen.</summary>
+    public const string OrdersViewEverywhere = "orders.view.everywhere";
+
+    /// <summary>Not assignable: orders.fulfil held at every location. Needed for what is about a whole order or its money: cancelling, taking payment, return requests.</summary>
+    public const string OrdersFulfilEverywhere = "orders.fulfil.everywhere";
+
+    /// <summary>Not assignable: orders.refund together with orders.view at every location. Refunding is a whole-business matter.</summary>
+    public const string OrdersRefundEverywhere = "orders.refund.everywhere";
+
     /// <summary>Not assignable: held by anyone who has at least one permission, and by administrators. Lets a person into the admin.</summary>
     public const string Access = "access";
 
@@ -69,10 +78,10 @@ internal sealed class BuiltInPermissions : IPermissionContributor
         new(Permissions.PricesManage, "Manage prices and promotions", "Catalogue", "Change prices, quantity breaks, group prices, sales, promotions and discounts.", [Permissions.CatalogView]),
         new(Permissions.StockAdjust, "Adjust stock", "Stock", "Add or remove stock, record counts, and manage stock locations.", [Permissions.CatalogView], PerLocation: true),
         new(Permissions.StockTransfer, "Move stock between locations", "Stock", "Raise, send and receive stock transfers.", [Permissions.CatalogView], PerLocation: true),
-        new(Permissions.OrdersView, "View orders", "Orders", "See orders, baskets, disputes, return requests and unreconciled payments."),
+        new(Permissions.OrdersView, "View orders", "Orders", "See orders. Given at a location, only the orders that location supplies; held for the whole business, also baskets, vouchers, disputes, return requests and unreconciled payments.", PerLocation: true),
         new(Permissions.OrdersCreate, "Create orders", "Orders", "Start baskets and place orders for customers, such as phone orders and tills.", [Permissions.OrdersView]),
-        new(Permissions.OrdersFulfil, "Fulfil orders", "Orders", "Move orders on, cancel them, ship parcels and handle returns.", [Permissions.OrdersView]),
-        new(Permissions.OrdersRefund, "Refund money", "Orders", "Refund payments, resolve disputes and book unreconciled payments.", [Permissions.OrdersView]),
+        new(Permissions.OrdersFulfil, "Fulfil orders", "Orders", "Move orders on, ship parcels and handle returns. Given at a location, only for the items that location supplies; held for the whole business, also cancelling, taking payments and answering return requests.", [Permissions.OrdersView], PerLocation: true),
+        new(Permissions.OrdersRefund, "Refund money", "Orders", "Refund payments, resolve disputes and book unreconciled payments. Always for the whole business.", [Permissions.OrdersView]),
         new(Permissions.VouchersManage, "Manage gift vouchers", "Orders", "Issue, adjust and cancel gift vouchers.", [Permissions.OrdersView]),
         new(Permissions.CustomersView, "View customers", "Customers", "See customers, their addresses and groups. Includes personal details."),
         new(Permissions.CustomersManage, "Manage customers", "Customers", "Change customers and groups, end sessions, and export or erase a customer's data.", [Permissions.CustomersView]),

@@ -119,7 +119,7 @@ public interface IReturnRequestService
     Task<bool> CancelAsync(Guid orderId, Guid id, CancellationToken ct = default);
 }
 
-internal sealed class ReturnRequestService(PiranhaCommerceDbContext db, OrderMailer mailer) : IReturnRequestService
+internal sealed class ReturnRequestService(PiranhaCommerceDbContext db, OrderMailer mailer, OrderAccess access, Microsoft.Extensions.Options.IOptions<EcommerceOptions> options) : IReturnRequestService
 {
     /// <summary>Most requests that can be waiting on one order, so a form cannot be used to bury it.</summary>
     public const int MaxOpenPerOrder = 20;
@@ -129,7 +129,7 @@ internal sealed class ReturnRequestService(PiranhaCommerceDbContext db, OrderMai
     public async Task<PagedResult<ReturnRequestDto>> ListAsync(ReturnRequestStatus? status, int? page, int? pageSize, CancellationToken ct = default)
     {
         var (p, size) = Paging.Normalize(page, pageSize);
-        var query = db.Set<ReturnRequest>().AsNoTracking().Where(r => status == null || r.Status == status);
+        var query = await VisibleAsync(db.Set<ReturnRequest>().AsNoTracking().Where(r => status == null || r.Status == status), ct);
         var total = await query.CountAsync(ct);
         var rows = await query.OrderByDescending(r => r.RequestedUtc).ThenBy(r => r.Id).Skip((p - 1) * size).Take(size).ToListAsync(ct);
         return new PagedResult<ReturnRequestDto>(await ToDtosAsync(rows, ct), p, size, total);
@@ -137,15 +137,25 @@ internal sealed class ReturnRequestService(PiranhaCommerceDbContext db, OrderMai
 
     public async Task<ReturnRequestDto?> GetAsync(Guid id, CancellationToken ct = default)
     {
-        var row = await db.Set<ReturnRequest>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+        var row = await (await VisibleAsync(db.Set<ReturnRequest>().AsNoTracking(), ct)).FirstOrDefaultAsync(r => r.Id == id, ct);
         return row is null ? null : (await ToDtosAsync([row], ct)).Single();
     }
 
-    public Task<int> WaitingCountAsync(CancellationToken ct = default) => db.Set<ReturnRequest>().AsNoTracking().CountAsync(r => r.Status == ReturnRequestStatus.Requested, ct);
+    public async Task<int> WaitingCountAsync(CancellationToken ct = default) =>
+        await (await VisibleAsync(db.Set<ReturnRequest>().AsNoTracking(), ct)).CountAsync(r => r.Status == ReturnRequestStatus.Requested, ct);
+
+    // Staff limited to some locations see requests only when the shop lets locations answer them, and then only for orders they see.
+    private async Task<IQueryable<ReturnRequest>> VisibleAsync(IQueryable<ReturnRequest> requests, CancellationToken ct)
+    {
+        if (await access.VisibleLocationsAsync(ct) is null) return requests;
+        if (!await access.LocationsAnswerReturnRequestsAsync(ct)) return requests.Where(_ => false);
+        var orders = await access.VisibleAsync(db.Set<Order>().AsNoTracking(), ct);
+        return requests.Where(r => orders.Any(o => o.Id == r.OrderId));
+    }
 
     public async Task<IReadOnlyList<ReturnRequestDto>?> ListForOrderAsync(Guid orderId, CancellationToken ct = default)
     {
-        if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
+        if (!await access.SeesAsync(orderId, ct)) return null;
         var rows = await db.Set<ReturnRequest>().AsNoTracking().Where(r => r.OrderId == orderId).OrderByDescending(r => r.RequestedUtc).ThenBy(r => r.Id).ToListAsync(ct);
         return await ToDtosAsync(rows, ct);
     }
@@ -225,6 +235,11 @@ internal sealed class ReturnRequestService(PiranhaCommerceDbContext db, OrderMai
     private async Task<ReturnRequestDto?> AnswerAsync(Guid id, ReturnResponseInput input, ReturnRequestStatus to, string? actor, CancellationToken ct)
     {
         ModelValidator.ValidateOrThrow(input);
+        if (await db.Set<ReturnRequest>().AsNoTracking().Where(r => r.Id == id).Select(r => new { r.OrderId, Lines = r.Lines.Select(l => l.OrderLineId).ToList() }).FirstOrDefaultAsync(ct) is { } asked)
+        {
+            if (!await access.SeesAsync(asked.OrderId, ct)) return null;
+            await EnsureMayAnswerAsync(asked.OrderId, asked.Lines, ct);
+        }
         var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
         var now = DateTimeOffset.UtcNow;
 
@@ -242,6 +257,17 @@ internal sealed class ReturnRequestService(PiranhaCommerceDbContext db, OrderMai
         var dto = (await GetAsync(id, ct))!;
         await mailer.ReturnAnsweredAsync(dto, ct);
         return dto;
+    }
+
+    // Whole-business staff always; staff at locations only when the shop allows it, and only for items every supplying location of which they fulfil.
+    private async Task EnsureMayAnswerAsync(Guid orderId, List<Guid> lines, CancellationToken ct)
+    {
+        if (await access.FulfilLocationsAsync(ct) is not { } allowed) return;
+        if (!await access.LocationsAnswerReturnRequestsAsync(ct))
+            throw new PiranhaCommerceForbiddenException("Return requests are answered by staff who fulfil orders at every location.");
+        var places = (await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct)).Where(a => lines.Contains(a.OrderLineId)).Select(a => a.LocationId).Distinct();
+        if (places.Any(p => !allowed.Contains(p)))
+            throw new PiranhaCommerceForbiddenException("Some of those items came from a location you do not fulfil orders for.");
     }
 
     public async Task<bool> CancelAsync(Guid orderId, Guid id, CancellationToken ct = default)

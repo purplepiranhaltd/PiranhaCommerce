@@ -46,9 +46,9 @@ internal sealed class EcommerceAdminMenu : IAdminMenuContributor
         new("orders.reviews", "Product reviews", "/admin/orders/reviews", Order: 20, ParentKey: "orders", RequiredPermission: Permissions.CustomersView),
         new("orders.stockalerts", "Back-in-stock requests", "/admin/orders/stock-alerts", Order: 20, ParentKey: "orders", RequiredPermission: Permissions.CatalogView),
         new("orders.wishlists", "Wishlists", "/admin/orders/wishlists", Order: 20, ParentKey: "orders", RequiredPermission: Permissions.CustomersView),
-        new("orders.vouchers", "Gift vouchers", "/admin/orders/vouchers", Order: 20, ParentKey: "orders", RequiredPermission: Permissions.OrdersView),
-        new("orders.unreconciled", "Unreconciled payments", "/admin/orders/unreconciled", Order: 21, ParentKey: "orders", BadgeKey: "unreconciled", RequiredPermission: Permissions.OrdersView),
-        new("orders.disputes", "Disputes", "/admin/orders/disputes", Order: 22, ParentKey: "orders", BadgeKey: "disputes", RequiredPermission: Permissions.OrdersView),
+        new("orders.vouchers", "Gift vouchers", "/admin/orders/vouchers", Order: 20, ParentKey: "orders", RequiredPermission: Permissions.OrdersViewEverywhere),
+        new("orders.unreconciled", "Unreconciled payments", "/admin/orders/unreconciled", Order: 21, ParentKey: "orders", BadgeKey: "unreconciled", RequiredPermission: Permissions.OrdersViewEverywhere),
+        new("orders.disputes", "Disputes", "/admin/orders/disputes", Order: 22, ParentKey: "orders", BadgeKey: "disputes", RequiredPermission: Permissions.OrdersViewEverywhere),
         new("orders.returns", "Return requests", "/admin/orders/return-requests", Order: 23, ParentKey: "orders", BadgeKey: "return-requests", RequiredPermission: Permissions.OrdersView),
     ];
 }

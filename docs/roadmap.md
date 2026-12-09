@@ -89,8 +89,9 @@ Agreed December 2026, built in stages.
 3. **Several supplying locations** (built): a business ticks which locations supply online orders. An order is allocated when placed and may be
    split into shipments. The rule is replaceable, with two built in: priority order (fewest locations, highest ranked first) and staff decide,
    which sets stock aside by priority and waits for staff to confirm or move it. Unsent stock can be moved under either.
-4. **Orders follow the stock:** someone with an orders role at a location sees the orders it supplies and ships only its items. Refunding and
-   cancelling a whole order need the role on the top location.
+4. **Orders follow the stock** (built): `orders.view` and `orders.fulfil` are given per location. Someone with them at a location sees the orders
+   it supplies and sends, takes back and moves only its items. Refunding, cancelling a whole order, taking payments and the wider order pages need
+   the permission for the whole business. Reports by location come later.
 5. **Nearest to the customer:** a third rule, using location postcodes and a replaceable postcode lookup (postcodes.io first, UK only).
 
 ## Stock transfers and staff locations

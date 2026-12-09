@@ -17,7 +17,7 @@ public class StaffAssignment
     public bool PassDown { get; set; }
 }
 
-/// <summary>Present when a person's whole-business roles do NOT give their stock permissions at every location.</summary>
+/// <summary>Present when a person's whole-business roles do NOT give their stock and order permissions at every location.</summary>
 public class StaffLocationLimit
 {
     public Guid UserId { get; set; }
@@ -30,7 +30,7 @@ public sealed record StaffLocationsDto(Guid UserId, string Email, string? Displa
 /// <param name="PassDown">Also at every location inside this one.</param>
 public sealed record StaffAssignmentDto(Guid LocationId, IReadOnlyList<string> Roles, bool PassDown);
 
-/// <param name="BusinessRolesEverywhere">The stock permissions of the person's whole-business roles apply at every location.</param>
+/// <param name="BusinessRolesEverywhere">The stock and order permissions of the person's whole-business roles apply at every location.</param>
 /// <param name="Assignments">Roles held at particular locations.</param>
 public sealed record StaffAssignmentsDto(bool BusinessRolesEverywhere, IReadOnlyList<StaffAssignmentDto> Assignments);
 
@@ -215,7 +215,7 @@ internal sealed class StaffLocationService(
         var codes = await db.Set<StockLocation>().AsNoTracking().ToDictionaryAsync(l => l.Id, l => l.Code, ct);
         var places = rows.GroupBy(r => (r.LocationId, r.PassDown))
             .Select(g => $"{codes[g.Key.LocationId]}{(g.Key.PassDown ? " and below" : "")}: {string.Join(", ", g.Select(r => r.Role).Order())}").Order();
-        return string.Join("; ", places.Prepend(everywhere ? "stock everywhere" : "stock only where listed"));
+        return string.Join("; ", places.Prepend(everywhere ? "stock and orders everywhere" : "stock and orders only where listed"));
     }
 
     private async Task RecordAsync(Guid userId, string before, CancellationToken ct)

@@ -160,7 +160,8 @@ public sealed record ShipmentDto(
     Guid? LocationId = null);
 
 /// <summary>How much of an order line was taken from a location, and how much of that has gone. For staff only.</summary>
-public sealed record AllocationDto(Guid OrderLineId, string Name, string? Sku, Guid LocationId, string LocationCode, string LocationName, int Quantity, int QuantityShipped);
+/// <param name="CanFulfil">The person asking may send, and take back, what this location supplies.</param>
+public sealed record AllocationDto(Guid OrderLineId, string Name, string? Sku, Guid LocationId, string LocationCode, string LocationName, int Quantity, int QuantityShipped, bool CanFulfil = true);
 
 public sealed record ReturnLineDto(Guid OrderLineId, string Name, string? Sku, int Quantity, bool Restocked);
 
@@ -174,7 +175,8 @@ public sealed record AllocationChoiceDto(Guid LocationId, string LocationName, i
 public sealed record AllocationChoiceLineDto(Guid OrderLineId, string Name, string? Sku, int ToSend, IReadOnlyList<AllocationChoiceDto> Locations);
 
 /// <param name="AwaitingDecision">Nothing can be sent until staff have confirmed or changed where it comes from.</param>
-public sealed record AllocationChoicesDto(bool AwaitingDecision, IReadOnlyList<AllocationChoiceLineDto> Lines);
+/// <param name="CanDecide">The person asking fulfils orders for every location involved, which moving stock between them needs.</param>
+public sealed record AllocationChoicesDto(bool AwaitingDecision, IReadOnlyList<AllocationChoiceLineDto> Lines, bool CanDecide = true);
 
 public sealed class AllocationShareInput
 {
@@ -279,31 +281,34 @@ internal static class ShipmentQueries
 
 internal sealed class FulfilmentService(
     PiranhaCommerceDbContext db, IStockService stock, IOptions<EcommerceOptions> options, OrderMailer mailer, StaffCaller caller, StaffPermissionService permissions,
-    IAuditTrail? trail = null, IEventPublisher? events = null) : IFulfilmentService
+    OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IFulfilmentService
 {
     public async Task<IReadOnlyList<ShipmentDto>?> ListShipmentsAsync(Guid orderId, CancellationToken ct = default)
     {
-        if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
+        if (!await access.SeesAsync(orderId, ct)) return null;
         return await ShipmentQueries.ForOrderAsync(db, orderId, ct);
     }
 
     public async Task<IReadOnlyList<AllocationDto>?> ListAllocationsAsync(Guid orderId, CancellationToken ct = default)
     {
-        if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
+        if (!await access.SeesAsync(orderId, ct)) return null;
         var rows = await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct);
         var lines = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.Id, ct);
         var ids = rows.Select(r => r.LocationId).Distinct().ToList();
         var places = await db.Set<StockLocation>().AsNoTracking().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
+        var may = new Dictionary<Guid, bool>();
+        foreach (var id in ids) may[id] = await access.MayFulfilAtAsync(id, ct);
         return rows.OrderBy(r => places[r.LocationId].Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => lines[r.OrderLineId].Position)
             .Select(r => new AllocationDto(r.OrderLineId, lines[r.OrderLineId].Name, lines[r.OrderLineId].Sku, r.LocationId,
-                places[r.LocationId].Code, places[r.LocationId].Name, r.Quantity, r.QuantityShipped)).ToList();
+                places[r.LocationId].Code, places[r.LocationId].Name, r.Quantity, r.QuantityShipped, may[r.LocationId])).ToList();
     }
 
-    public Task<int> AwaitingAllocationCountAsync(CancellationToken ct = default) =>
-        db.Set<Order>().CountAsync(o => o.AwaitingAllocation && (o.Stage == OrderStage.Placed || o.Stage == OrderStage.Processing), ct);
+    public async Task<int> AwaitingAllocationCountAsync(CancellationToken ct = default) =>
+        await (await access.VisibleAsync(db.Set<Order>().AsNoTracking(), ct)).CountAsync(o => o.AwaitingAllocation && (o.Stage == OrderStage.Placed || o.Stage == OrderStage.Processing), ct);
 
     public async Task<AllocationChoicesDto?> GetAllocationChoicesAsync(Guid orderId, CancellationToken ct = default)
     {
+        if (!await access.SeesAsync(orderId, ct)) return null;
         var order = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Stage, o.AwaitingAllocation }).FirstOrDefaultAsync(ct);
         if (order is null) return null;
         if (order.Stage is not (OrderStage.Placed or OrderStage.Processing)) return new(false, []);
@@ -316,6 +321,8 @@ internal sealed class FulfilmentService(
         var products = lines.Select(l => l.ProductId).ToList();
         var levels = await db.Set<StockLevel>().AsNoTracking().Where(l => products.Contains(l.ProductId) && places.Contains(l.LocationId)).ToListAsync(ct);
 
+        var canDecide = true;
+        foreach (var place in places) canDecide &= await access.MayFulfilAtAsync(place, ct);
         return new(order.AwaitingAllocation, lines.Select(line =>
         {
             var held = allocations.Where(a => a.OrderLineId == line.Id).ToDictionary(a => a.LocationId, a => a.Quantity - a.QuantityShipped);
@@ -324,13 +331,14 @@ internal sealed class FulfilmentService(
                     (int)Math.Clamp(Math.Floor(levels.Where(l => l.ProductId == line.ProductId && l.LocationId == p).Sum(l => l.Quantity)), 0, int.MaxValue)))
                 .ToList();
             return new AllocationChoiceLineDto(line.Id, line.Name, line.Sku, line.Quantity - line.QuantityShipped, offered);
-        }).ToList());
+        }).ToList(), canDecide);
     }
 
     public async Task<AllocationChoicesDto?> DecideAllocationAsync(Guid orderId, AllocationDecisionInput input, string? actor = null, CancellationToken ct = default)
     {
         ModelValidator.ValidateOrThrow(input);
-        var order = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Stage, o.Number }).FirstOrDefaultAsync(ct);
+        if (!await access.SeesAsync(orderId, ct)) return null;
+        var order = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Stage, o.Number, o.AwaitingAllocation }).FirstOrDefaultAsync(ct);
         if (order is null) return null;
         if (order.Stage is not (OrderStage.Placed or OrderStage.Processing))
             throw new PiranhaCommerceConflictException($"An order that is {order.Stage} has nothing left to move.");
@@ -343,6 +351,12 @@ internal sealed class FulfilmentService(
         var already = await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct);
         if (shares.Any(s => s.Quantity > 0 && !suppliers.Contains(s.LocationId) && !already.Any(a => a.OrderLineId == s.OrderLineId && a.LocationId == s.LocationId)))
             throw new PiranhaCommerceValidationException(nameof(AllocationDecisionInput.Shares), "Choose from the locations that supply online orders.");
+
+        // Moving stock from one location to another takes it off one shelf and puts it on the other: both must be places they fulfil for.
+        // Confirming an order that is waiting releases all of it, so that needs every location that still has something to send.
+        foreach (var place in already.Where(a => (order.AwaitingAllocation || shares.Any(s => s.OrderLineId == a.OrderLineId)) && a.QuantityShipped < a.Quantity).Select(a => a.LocationId)
+                     .Concat(shares.Where(s => s.Quantity > 0).Select(s => s.LocationId)).Distinct())
+            await access.EnsureFulfilAtAsync(place, ct);
         foreach (var place in shares.Where(s => s.Quantity > 0).GroupBy(s => s.LocationId))
             await stock.EnsureLevelsAsync(place.Select(s => products[s.OrderLineId]), place.Key, ct); // before the transaction
 
@@ -408,6 +422,9 @@ internal sealed class FulfilmentService(
     public async Task<ShipmentDto?> ShipAsync(Guid orderId, ShipmentInput input, string? actor = null, CancellationToken ct = default)
     {
         ModelValidator.ValidateOrThrow(input);
+        if (!await access.SeesAsync(orderId, ct)) return null;
+        if (input.LocationId is { } leavingFrom) await access.EnsureFulfilAtAsync(leavingFrom, ct);
+        var mayShipFrom = await access.FulfilLocationsAsync(ct); // null: from anywhere
 
         var state = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => new { o.Stage, o.AwaitingAllocation }).FirstOrDefaultAsync(ct);
         if (state is null) return null;
@@ -448,7 +465,7 @@ internal sealed class FulfilmentService(
                     var allocations = await OnlineSupply.StoreAsync(db, options.Value, orderId, token);
                     var orderNumber = await db.Set<Order>().AsNoTracking().Where(o => o.Id == orderId).Select(o => o.Number).FirstAsync(token);
 
-                    foreach (var (location, wanted) in Parcels(input, lines.Select(l => (l.Id, l.Quantity - l.QuantityShipped)).ToList(), allocations))
+                    foreach (var (location, wanted) in Parcels(input, lines.Select(l => (l.Id, l.Quantity - l.QuantityShipped)).ToList(), allocations, mayShipFrom))
                     {
                         foreach (var (lineId, quantity) in wanted)
                         {
@@ -510,9 +527,12 @@ internal sealed class FulfilmentService(
 
     /// <summary>Turns what the caller asked to send into parcels: for each location, the lines and quantities leaving it.</summary>
     private static List<(Guid Location, List<(Guid LineId, int Quantity)> Lines)> Parcels(
-        ShipmentInput input, List<(Guid Id, int Remaining)> remaining, List<OrderAllocation> allocations)
+        ShipmentInput input, List<(Guid Id, int Remaining)> remaining, List<OrderAllocation> allocations, IReadOnlySet<Guid>? mayShipFrom)
     {
-        var unsent = allocations.Where(a => a.QuantityShipped < a.Quantity).ToList();
+        // Someone who fulfils for some locations sends only what those locations supply.
+        var unsent = allocations.Where(a => a.QuantityShipped < a.Quantity && (mayShipFrom is null || mayShipFrom.Contains(a.LocationId))).ToList();
+        if (mayShipFrom is not null && unsent.Count == 0)
+            throw new PiranhaCommerceForbiddenException("Nothing still to be sent on this order comes from a location you fulfil orders for.");
         var named = input.Lines is { Count: > 0 } ? input.Lines : null;
         if (named is not null)
         {
@@ -553,7 +573,7 @@ internal sealed class FulfilmentService(
     }
     public async Task<IReadOnlyList<ReturnDto>?> ListReturnsAsync(Guid orderId, CancellationToken ct = default)
     {
-        if (!await db.Set<Order>().AnyAsync(o => o.Id == orderId, ct)) return null;
+        if (!await access.SeesAsync(orderId, ct)) return null;
         var returns = await db.Set<OrderReturn>().AsNoTracking().Where(r => r.OrderId == orderId).OrderBy(r => r.CreatedUtc).ThenBy(r => r.Id).ToListAsync(ct);
         if (returns.Count == 0) return [];
         var ids = returns.Select(r => r.Id).ToList();
@@ -567,6 +587,7 @@ internal sealed class FulfilmentService(
     public async Task<ReturnDto?> RecordReturnAsync(Guid orderId, ReturnInput input, string? actor = null, CancellationToken ct = default)
     {
         ModelValidator.ValidateOrThrow(input);
+        if (!await access.SeesAsync(orderId, ct)) return null;
         if (input.Lines.Select(l => l.OrderLineId).Distinct().Count() != input.Lines.Count)
             throw new PiranhaCommerceValidationException(nameof(ReturnInput.Lines), "List each item once.");
 
@@ -580,6 +601,11 @@ internal sealed class FulfilmentService(
         var otherwise = (await OnlineSupply.LocationsAsync(db, options.Value, ct))[0];
         var sent = (await OnlineSupply.AllocationsAsync(db, options.Value, orderId, ct)).Where(a => a.QuantityShipped > 0).OrderBy(a => a.LocationId).ToList();
         Guid Home(Guid location) => input.LocationId ?? (holding.Contains(location) ? location : otherwise);
+
+        // Goods come back to the location that sent them, so only someone who fulfils orders for every location that sent an item can take it back.
+        if (await access.FulfilLocationsAsync(ct) is { } mayTakeBack
+            && input.Lines.Any(l => sent.Any(a => a.OrderLineId == l.OrderLineId && !mayTakeBack.Contains(a.LocationId))))
+            throw new PiranhaCommerceForbiddenException("Some of those items were sent from a location you do not fulfil orders for.");
 
         var ownLines = await db.Set<OrderLine>().AsNoTracking().Where(l => l.OrderId == orderId).Select(l => new { l.Id, l.ProductId }).ToListAsync(ct);
         var restocking = input.Lines.Where(l => l.Restock).Join(ownLines, l => l.OrderLineId, o => o.Id, (l, o) => o).ToList();

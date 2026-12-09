@@ -124,12 +124,23 @@ Under **Orders > Online supply** you tick the locations that send online orders 
 
 - **The shop offers what they hold between them.** Stock anywhere else is not for sale online.
 - **Each order takes its stock when it is placed.** The whole order comes from the most preferred location that has all of it. If none does, as few locations as possible are used, splitting a line if need be. With more than twelve supplying locations they are simply used in order.
-- **Where it came from is kept with the order** and shown to staff only (`GET /orders/{id}/allocations`). Shoppers are not told.
+- **Where it came from is kept with the order** and shown to staff only (`GET /orders/{id}/allocations`, each row with `canFulfil` for the person asking; the choices have `canDecide`). Shoppers are not told.
 - **Changing the list leaves placed orders alone.** They are sent from, cancelled back to and returned to the locations they took from.
 - **Your own rule.** Register an `IOrderAllocationRule` and it can be chosen on the same page. Its answer is checked: each line exactly its quantity, from supplying locations, within what they have. Return `true` from `NeedsConfirmation` to have staff confirm its choices.
 
-#### Staff decide
+#### Who sees and sends an order
 
+Orders follow the stock. A person who holds `orders.view` at a location sees the orders that location supplies, and one who holds `orders.fulfil` there sends, and takes back, only that location's items. See [Staff](staff.md#orders-at-a-location) for giving the roles.
+
+- **Seeing.** An order is supplied by the locations it took stock from, so a split order is seen by each of them. An order outside someone's area is answered as not found everywhere it can be asked for: the list, the order, its payments, shipments, returns, disputes and where-from details. An order with nothing recorded (placed before locations took part, or with nothing to take) counts as supplied by where online orders took stock from then: the top location, or the older `StockLocationId`.
+- **Sending.** `POST /orders/{id}/shipments` from someone who fulfils at some locations sends only what those locations supply: "everything" means their own items, and the order stays open until the rest has gone. Naming a location they do not fulfil for is refused (`403`).
+- **Taking back.** A return is recorded only by someone who fulfils for every location that sent the items.
+- **Moving stock** between supplying locations (see below) needs `orders.fulfil` at both the location it leaves and the one it goes to. Confirming an order that is waiting for a decision needs it at every location that still has something to send.
+- **Moving on.** Someone limited to some locations may start work on an order they supply, and mark it completed only when everything still to be sent is theirs. **Cancelling a whole order, taking or starting a payment, and refunding need the permission for the whole business**; so do the baskets, vouchers, disputes and unreconciled-payment lists.
+- **Return requests** from buyers are answered by staff who fulfil at every location by default. On **Orders > Online supply**, tick **Staff at a location may answer return requests for the items it supplies** (`locationsAnswerReturnRequests` on `PUT /online-supply`) and staff at a location see and answer the requests on orders they see, but only those whose items came wholly from locations they fulfil for.
+- **Not limited:** shoppers (their own orders as ever), the shop itself, administrators, and anyone who holds the permission for the whole business.
+
+#### Staff decide
 The second rule built in. Stock is still set aside by priority order the moment an order is placed, so it cannot be sold twice, but the order then **waits for a decision**: it cannot be sent or marked completed until someone has confirmed where it comes from, or moved it. The order list marks those waiting and can show only them (`GET /orders?awaitingAllocation=true`). Changing the rule leaves placed orders as they are: one already waiting still needs its decision.
 
 #### Moving an order's stock

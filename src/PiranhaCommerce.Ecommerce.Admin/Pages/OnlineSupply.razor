@@ -62,6 +62,11 @@ else
             </label>
         }
         <p class="pc-muted">@_supply.Rules.FirstOrDefault(r => r.Key == _rule)?.Description</p>
+        <label style="display:flex; gap:.5rem; align-items:center">
+            <input type="checkbox" @bind="_answerReturns" disabled="@(!_canSave)" />
+            Staff at a location may answer return requests for the items it supplies
+        </label>
+        <p class="pc-muted">Off: only staff who fulfil orders at every location answer them.</p>
         @if (_canSave) { <button type="button" disabled="@_busy" @onclick="SaveAsync">Save</button> }
     </div>
 }
@@ -71,7 +76,7 @@ else
     private List<Guid> _chosen = [];
     private string _rule = "";
     private string? _error;
-    private bool _busy, _saved, _canSave;
+    private bool _busy, _saved, _canSave, _answerReturns;
 
     protected override async Task OnInitializedAsync()
     {
@@ -84,6 +89,7 @@ else
     {
         _supply = supply;
         _rule = supply.Rule;
+        _answerReturns = supply.LocationsAnswerReturnRequests;
         _chosen = supply.Locations.Where(l => l.Rank is not null).OrderBy(l => l.Rank).Select(l => l.LocationId).ToList();
     }
 
@@ -111,7 +117,7 @@ else
         _busy = true; _error = null; _saved = false;
         try
         {
-            var input = new OnlineSupplyInput(_chosen.ToList(), _rule);
+            var input = new OnlineSupplyInput(_chosen.ToList(), _rule, _answerReturns);
             Show(await Scope.RunAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.SaveAsync(input)));
             _saved = true;
         }
