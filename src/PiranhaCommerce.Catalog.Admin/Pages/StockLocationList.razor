@@ -23,6 +23,7 @@
             <label>Code <input placeholder="e.g. LEEDS" @bind="_input.Code" /></label>
         }
         <label>Name <input @bind="_input.Name" /></label>
+        <label>Postcode <input placeholder="e.g. NR1 3QN" maxlength="10" @bind="_input.Postcode" /></label>
         @if (_editing?.IsDefault != true)
         {
             <label>Inside
@@ -56,13 +57,14 @@
 else
 {
     <table class="pc-table">
-        <thead><tr><th>Location</th><th>Code</th><th>Holds stock</th><th>Active</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>Location</th><th>Code</th><th>Postcode</th><th>Holds stock</th><th>Active</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
         <tbody>
         @foreach (var (l, depth) in StockLocationTree.Flatten(_locations))
         {
             <tr>
                 <td style="padding-left:@(0.75 + depth * 1.5)rem">@(depth > 0 ? "└ " : "")@l.Name</td>
                 <td>@l.Code</td>
+                <td>@l.Postcode</td>
                 <td>@(l.HoldsStock ? "Yes" : "No")</td>
                 <td>@(l.Active ? "Yes" : "No")</td>
                 <td class="actions"><PiranhaCommerce.Admin.Components.Can Permission="stock.adjust"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(l)" /></PiranhaCommerce.Admin.Components.Can></td>
@@ -103,7 +105,7 @@ else
     {
         _error = null;
         _editing = l;
-        _input = new StockLocationInput { Code = l.Code, Name = l.Name, Active = l.Active };
+        _input = new StockLocationInput { Code = l.Code, Name = l.Name, Active = l.Active, Postcode = l.Postcode ?? "" };
         _parentId = l.ParentId ?? StockLocations.DefaultId;
         _holdsStock = l.HoldsStock;
     }

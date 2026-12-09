@@ -45,12 +45,14 @@ public class OrderAllocation : Entity
 public sealed record AllocationLine(Guid LineId, Guid ProductId, int Quantity);
 
 /// <summary>A supplying location and what it has of each product being ordered.</summary>
-public sealed record AllocationSource(Guid LocationId, IReadOnlyDictionary<Guid, int> Available);
+/// <param name="Postcode">Where the location is, when it has said.</param>
+public sealed record AllocationSource(Guid LocationId, IReadOnlyDictionary<Guid, int> Available, string? Postcode = null);
 
 /// <param name="ShipTo">Where the parcel is going, for a rule that cares.</param>
 /// <param name="Lines">What was ordered.</param>
 /// <param name="Sources">The supplying locations, most preferred first.</param>
-public sealed record AllocationRequest(AddressInput ShipTo, IReadOnlyList<AllocationLine> Lines, IReadOnlyList<AllocationSource> Sources);
+/// <param name="Prepared">What the rule's own <see cref="IOrderAllocationRule.PrepareAsync"/> returned.</param>
+public sealed record AllocationRequest(AddressInput ShipTo, IReadOnlyList<AllocationLine> Lines, IReadOnlyList<AllocationSource> Sources, object? Prepared = null);
 
 public sealed record AllocationShare(Guid LineId, Guid LocationId, int Quantity);
 
@@ -67,6 +69,13 @@ public interface IOrderAllocationRule
 
     /// <summary>True when what the rule chooses is only a proposal: nothing is sent until staff have confirmed or changed it.</summary>
     bool NeedsConfirmation => false;
+
+    /// <summary>
+    /// Called before the order is placed, outside the database transaction, for a rule that has to ask somewhere else (a map or postcode
+    /// service) before it can choose. What it returns comes back as <see cref="AllocationRequest.Prepared"/>. It must not fail the order:
+    /// return null when there is nothing to offer. Only the chosen rule is asked.
+    /// </summary>
+    Task<object?> PrepareAsync(AddressInput shipTo, IReadOnlyList<AllocationSource> sources, CancellationToken ct = default) => Task.FromResult<object?>(null);
 
     /// <summary>Null when the order cannot be supplied.</summary>
     Task<IReadOnlyList<AllocationShare>?> AllocateAsync(AllocationRequest request, CancellationToken ct = default);
@@ -146,12 +155,58 @@ public sealed class StaffDecideAllocationRule : IOrderAllocationRule
     public Task<IReadOnlyList<AllocationShare>?> AllocateAsync(AllocationRequest request, CancellationToken ct = default) => _priority.AllocateAsync(request, ct);
 }
 
+/// <summary>
+/// Fewest locations first, as for priority order; between equal choices, the location nearest the buyer. The buyer's postcode (and nothing
+/// else about them) is looked up through <see cref="IPostcodeLocator"/>. Where the destination is not in the UK, a postcode is not known, or the
+/// lookup fails, locations are simply used in priority order.
+/// </summary>
+public sealed class NearestAllocationRule(IPostcodeLocator locator) : IOrderAllocationRule
+{
+    public const string RuleKey = "nearest";
+    private readonly PriorityAllocationRule _priority = new();
+
+    public string Key => RuleKey;
+    public string Title => "Nearest to the customer";
+    public string Description => "Send the whole order from one location if any has it all; if not, use as few as possible. Between equal choices, the location nearest the buyer's postcode wins, then the one higher in the list. The buyer's postcode (nothing else) is sent to a postcode service to find where it is. Without a UK postcode, or if the service does not answer, this is priority order.";
+
+    private sealed record Points(IReadOnlyDictionary<Guid, GeoPoint> Suppliers, GeoPoint Buyer);
+
+    public async Task<object?> PrepareAsync(AddressInput shipTo, IReadOnlyList<AllocationSource> sources, CancellationToken ct = default)
+    {
+        try
+        {
+            if (!string.Equals(shipTo.CountryCode?.Trim(), "GB", StringComparison.OrdinalIgnoreCase)) return null;
+            if (PiranhaCommerce.Catalog.UkPostcode.Normalise(shipTo.PostalCode) is not { } postcode || await locator.LocateAsync(postcode, ct) is not { } buyer) return null;
+            var suppliers = new Dictionary<Guid, GeoPoint>();
+            foreach (var s in sources)
+                if (s.Postcode is { } own && await locator.LocateAsync(own, ct) is { } point) suppliers[s.LocationId] = point;
+            return suppliers.Count == 0 ? null : new Points(suppliers, buyer);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return null; // a failing lookup never stops an order
+        }
+    }
+
+    public Task<IReadOnlyList<AllocationShare>?> AllocateAsync(AllocationRequest request, CancellationToken ct = default)
+    {
+        if (request.Prepared is not Points points) return _priority.AllocateAsync(request, ct);
+        // Nearest first; those whose place is not known follow, in their own order. The sort is stable, so ties keep the list's order.
+        var ordered = request.Sources
+            .OrderBy(s => points.Suppliers.TryGetValue(s.LocationId, out var at) ? at.KilometresTo(points.Buyer) : double.MaxValue)
+            .ToList();
+        return _priority.AllocateAsync(request with { Sources = ordered }, ct);
+    }
+}
+
 // ---- Settings --------------------------------------------------------------------------------------------------------------
 
 public sealed record AllocationRuleDto(string Key, string Title, string Description);
 
 /// <param name="Rank">Position among those that supply (1 first); null when it does not.</param>
-public sealed record SupplyLocationDto(Guid LocationId, string Code, string Name, int? Rank);
+/// <param name="Postcode">Where the location is, when it has said.</param>
+/// <param name="PostcodeFound">Only when the nearest rule is chosen and the location has a postcode: whether the postcode service knows it. Null when not checked.</param>
+public sealed record SupplyLocationDto(Guid LocationId, string Code, string Name, int? Rank, string? Postcode = null, bool? PostcodeFound = null);
 
 /// <param name="Locations">Every location that is active and holds stock; those that supply first, in order.</param>
 /// <param name="LocationsAnswerReturnRequests">Staff at a location may answer return requests for the items it supplies.</param>
@@ -164,25 +219,45 @@ public sealed record OnlineSupplyInput(IReadOnlyList<Guid> LocationIds, string? 
 
 public interface IOnlineSupplyService
 {
+    /// <summary>The settings, without asking anything outside (so any page may call it).</summary>
     Task<OnlineSupplyDto> GetAsync(CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetAsync"/>; with the nearest rule chosen it also asks the postcode service whether each supplying location's postcode is known.</summary>
+    Task<OnlineSupplyDto> GetCheckedAsync(CancellationToken ct = default);
 
     [RequiresPermission(Permissions.SettingsManage)]
     Task<OnlineSupplyDto> SaveAsync(OnlineSupplyInput input, CancellationToken ct = default);
 }
 
 internal sealed class OnlineSupplyService(
-    PiranhaCommerceDbContext db, IOptions<EcommerceOptions> options, IEnumerable<IOrderAllocationRule> rules, IAuditTrail? trail = null) : IOnlineSupplyService
+    PiranhaCommerceDbContext db, IOptions<EcommerceOptions> options, IEnumerable<IOrderAllocationRule> rules, IPostcodeLocator locator, IAuditTrail? trail = null) : IOnlineSupplyService
 {
-    public async Task<OnlineSupplyDto> GetAsync(CancellationToken ct = default)
+    public Task<OnlineSupplyDto> GetAsync(CancellationToken ct = default) => ReadAsync(checkPostcodes: false, ct);
+
+    public Task<OnlineSupplyDto> GetCheckedAsync(CancellationToken ct = default) => ReadAsync(checkPostcodes: true, ct);
+
+    private async Task<OnlineSupplyDto> ReadAsync(bool checkPostcodes, CancellationToken ct)
     {
         var supplying = await OnlineSupply.LocationsAsync(db, options.Value, ct);
         var holding = await db.Set<StockLocation>().AsNoTracking().Where(l => l.Active && l.HoldsStock).OrderBy(l => l.Name).ToListAsync(ct);
-        var locations = holding
-            .Select(l => new SupplyLocationDto(l.Id, l.Code, l.Name, supplying.IndexOf(l.Id) is var i and >= 0 ? i + 1 : null))
-            .OrderBy(l => l.Rank ?? int.MaxValue).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var rule = await OnlineSupply.RuleAsync(db, rules, ct);
+        // With the nearest rule chosen, check that each supplying location's postcode is one the service knows, so a typo does not quietly
+        // mean priority order for ever. Only then is anything sent out, and only the location's own postcode.
+        var known = new Dictionary<Guid, bool>();
+        if (checkPostcodes && rule.Key == NearestAllocationRule.RuleKey)
+            foreach (var l in holding.Where(l => l.Postcode is not null && supplying.Contains(l.Id)))
+                known[l.Id] = await SafeLocateAsync(l.Postcode!, ct);
+        var locations = holding
+            .Select(l => new SupplyLocationDto(l.Id, l.Code, l.Name, supplying.IndexOf(l.Id) is var i and >= 0 ? i + 1 : null, l.Postcode, known.TryGetValue(l.Id, out var ok) ? ok : null))
+            .OrderBy(l => l.Rank ?? int.MaxValue).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var answer = await db.Set<SupplySettings>().AsNoTracking().Select(s => s.LocationsAnswerReturnRequests).FirstOrDefaultAsync(ct);
         return new(rule.Key, rules.Select(r => new AllocationRuleDto(r.Key, r.Title, r.Description)).ToList(), locations, answer);
+    }
+
+    private async Task<bool> SafeLocateAsync(string postcode, CancellationToken ct)
+    {
+        try { return await locator.LocateAsync(postcode, ct) is not null; }
+        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
     }
 
     public async Task<OnlineSupplyDto> SaveAsync(OnlineSupplyInput input, CancellationToken ct = default)
@@ -220,7 +295,7 @@ internal sealed class OnlineSupplyService(
             await trail.RecordUpdateAsync("OnlineSupply", "1", "Online supply changed", [new AuditChange("Supply", before, after)], ct);
             await db.SaveChangesAsync(ct);
         }
-        return await GetAsync(ct);
+        return await GetCheckedAsync(ct);
     }
 
     // Orders placed before allocations were kept would otherwise be invisible to the check that stops a location they hold stock at
@@ -240,7 +315,7 @@ internal sealed class OnlineSupplyService(
 
     private async Task<string> DescribeAsync(CancellationToken ct)
     {
-        var current = await GetAsync(ct);
+        var current = await ReadAsync(checkPostcodes: false, ct); // for the audit log: nothing is looked up
         return $"{current.Rule}: {string.Join(", ", current.Locations.Where(l => l.Rank is not null).Select(l => l.Code))}{(current.LocationsAnswerReturnRequests ? "; locations answer return requests" : "")}";
     }
 }

@@ -92,7 +92,9 @@ Agreed December 2026, built in stages.
 4. **Orders follow the stock** (built): `orders.view` and `orders.fulfil` are given per location. Someone with them at a location sees the orders
    it supplies and sends, takes back and moves only its items. Refunding, cancelling a whole order, taking payments and the wider order pages need
    the permission for the whole business. Reports by location come later.
-5. **Nearest to the customer:** a third rule, using location postcodes and a replaceable postcode lookup (postcodes.io first, UK only).
+5. **Nearest to the customer** (built): a third rule. Locations have a UK postcode; the rule looks up the buyer's and the locations' postcodes through a
+   replaceable `IPostcodeLocator` (postcodes.io first, UK only, postcodes kept in memory) and, between equal choices, picks the nearest. Fewest
+   locations still comes first. Without a usable postcode it is priority order.
 
 ## Stock transfers and staff locations
 

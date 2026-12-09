@@ -21,6 +21,24 @@ public class StockLocation : Entity
 
     /// <summary>False for a place that only groups others (a region, or a head office with no shelves).</summary>
     public bool HoldsStock { get; set; } = true;
+
+    /// <summary>Where it is, as a UK postcode in the usual form (upper case, one space). Used to find the location nearest a buyer. Null when not given.</summary>
+    public string? Postcode { get; set; }
+}
+
+/// <summary>Reading UK postcodes: just enough to tidy one up and tell a plausible one from a typo.</summary>
+public static class UkPostcode
+{
+    private static readonly System.Text.RegularExpressions.Regex Shape =
+        new("^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$", System.Text.RegularExpressions.RegexOptions.Compiled, TimeSpan.FromMilliseconds(100));
+
+    /// <summary>Upper case with one space before the last three characters, or null when it does not look like a UK postcode.</summary>
+    public static string? Normalise(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var squashed = new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
+        return squashed.Length is >= 5 and <= 7 && Shape.IsMatch(squashed) ? squashed[..^3] + " " + squashed[^3..] : null;
+    }
 }
 
 public static class StockLocations
@@ -71,11 +89,15 @@ public sealed class StockLocationInput
 
     /// <summary>Left out: true when creating, unchanged when updating.</summary>
     public bool? HoldsStock { get; set; }
+
+    /// <summary>A UK postcode, which lets the shop send an order from the location nearest the buyer. Left out: unchanged when updating. Empty: cleared.</summary>
+    [StringLength(10)]
+    public string? Postcode { get; set; }
 }
 
 /// <param name="IsDefault">The root of the tree, used whenever a caller names no location.</param>
 /// <param name="ParentId">The location this one is inside; null only for the root.</param>
-public sealed record StockLocationDto(Guid Id, string Code, string Name, bool Active, bool IsDefault, Guid? ParentId = null, bool HoldsStock = true);
+public sealed record StockLocationDto(Guid Id, string Code, string Name, bool Active, bool IsDefault, Guid? ParentId = null, bool HoldsStock = true, string? Postcode = null);
 
 /// <summary>Reading the location tree. There are only ever a few locations, so it is walked in memory.</summary>
 public static class StockLocationTree

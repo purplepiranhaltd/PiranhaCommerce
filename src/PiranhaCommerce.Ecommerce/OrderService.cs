@@ -48,7 +48,7 @@ public interface IOrderService
 internal sealed partial class OrderService(
     PiranhaCommerceDbContext db, IStockService stock, ICustomerService customers, IOptions<EcommerceOptions> options,
     IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules,
-    OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
+    IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
     public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false)
     {
@@ -147,6 +147,21 @@ internal sealed partial class OrderService(
 
         var orderId = Guid.NewGuid(); // fixed outside the retried delegate so a retry after an ambiguous commit can recognise its own success
         var currency = options.Value.Currency.ToUpperInvariant();
+        // A rule that has to ask elsewhere (the nearest one, for a postcode) does so now, outside the transaction, so no lock is held while waiting.
+        object? prepared = null;
+        try
+        {
+            var postcodes = await db.Set<StockLocation>().AsNoTracking().Where(l => suppliers.Contains(l.Id)).Select(l => new { l.Id, l.Postcode }).ToDictionaryAsync(l => l.Id, l => l.Postcode, ct);
+            // However many lookups it makes, it gets only a few seconds in all; after that the order is sent by priority order.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(postcodeLookup.Value.TimeoutSeconds, 1, 30)));
+            prepared = await rule.PrepareAsync(input.ShippingAddress!, suppliers.Select(s => new AllocationSource(s, new Dictionary<Guid, int>(), postcodes.GetValueOrDefault(s))).ToList(), limit.Token);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Choosing where to send an order from could not use its extra step ({Reason}); priority order is used.", ex.GetType().Name);
+        }
+
         var strategy = db.Database.CreateExecutionStrategy();
         try
         {
@@ -287,7 +302,7 @@ internal sealed partial class OrderService(
                         input.ShippingAddress!,
                         order.Lines.Select(l => new AllocationLine(l.Id, l.ProductId, l.Quantity)).ToList(),
                         suppliers.Select(s => new AllocationSource(s, levels.Where(l => l.LocationId == s)
-                            .ToDictionary(l => l.ProductId, l => (int)Math.Clamp(Math.Floor(l.Quantity), 0, int.MaxValue)))).ToList());
+                            .ToDictionary(l => l.ProductId, l => (int)Math.Clamp(Math.Floor(l.Quantity), 0, int.MaxValue)))).ToList(), prepared);
                     var shares = await rule.AllocateAsync(request, token);
                     if (shares is null)
                     {

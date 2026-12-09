@@ -6,7 +6,7 @@
 <h1>Online supply</h1>
 <p class="pc-muted">
     Tick the locations that send online orders, with the one you prefer at the top. The shop offers what they hold between them, and each order
-    takes its stock from them when it is placed. Only active locations that hold stock are listed (see Catalog, then Locations).
+    takes its stock from them when it is placed. For the nearest rule, give each location its postcode under Catalog, then Locations. Only active locations that hold stock are listed (see Catalog, then Locations).
 </p>
 
 @if (_error is not null)
@@ -25,7 +25,7 @@
 else
 {
     <table class="pc-table">
-        <thead><tr><th>Supplies</th><th>Location</th><th>Code</th><th>Preference</th></tr></thead>
+        <thead><tr><th>Supplies</th><th>Location</th><th>Code</th><th>Postcode</th><th>Preference</th></tr></thead>
         <tbody>
         @foreach (var l in Ordered())
         {
@@ -35,6 +35,14 @@ else
                 <td><input type="checkbox" checked="@(rank >= 0)" disabled="@(!_canSave)" @onchange="e => Tick(location.LocationId, e.Value is true)" aria-label="@($"{location.Name} supplies online orders")" /></td>
                 <td>@location.Name</td>
                 <td>@location.Code</td>
+                <td>
+                    @location.Postcode
+                    @if (_rule == "nearest" && rank >= 0)
+                    {
+                        @if (location.Postcode is null) { <span class="pc-error">No postcode, so this one is used last.</span> }
+                        else if (location.PostcodeFound == false) { <span class="pc-error">Not found by the postcode service.</span> }
+                    }
+                </td>
                 <td style="white-space:nowrap">
                     @if (rank >= 0)
                     {
@@ -81,7 +89,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         _canSave = await Scope.CanAsync(PiranhaCommerce.Core.Identity.Permissions.SettingsManage);
-        try { Show(await Scope.RunAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.GetAsync())); }
+        try { Show(await Scope.RunAsync<IOnlineSupplyService, OnlineSupplyDto>(s => s.GetCheckedAsync())); }
         catch (Exception ex) { _error = "Could not load this: " + ex.Message; }
     }
 

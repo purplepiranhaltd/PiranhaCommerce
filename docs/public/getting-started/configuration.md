@@ -19,6 +19,7 @@ Each package reads one section under `PiranhaCommerce:`.
 | `PiranhaCommerce:Staff` | Core | `RequireTwoFactor` (default `true`): every member of staff must use two-factor sign-in. Set `false` only for local development. See [Staff and permissions](../guides/staff.md#two-factor-sign-in). |
 | `PiranhaCommerce:RateLimit` | Api | Sign-in limits: `SignInAttempts`, `WindowSeconds`, `GuestBasketAttempts`, or `Enabled: false`. See [Hosting requirements](../advanced/hosting.md). |
 | `PiranhaCommerce:Customers` | Customers | Lockout, `RefreshTokenDays`, `RequireVerifiedEmail`, `RequireTwoFactor`, `TwoFactorIssuer`, `ResetUrlTemplate`, `VerifyUrlTemplate` and more. See [Customers and shopper accounts](../guides/shoppers.md). |
+| `PiranhaCommerce:Ecommerce:PostcodeLookup` | Ecommerce | `BaseUrl` (https://api.postcodes.io), `TimeoutSeconds` (3). Used only when the "nearest to the customer" rule is chosen. |
 | `PiranhaCommerce:Ecommerce` | Ecommerce | `Currency` (GBP), `StockLocationId`, `DefaultCountryCode`, `AllowGuestCheckout`, `RequirePaymentBeforeProcessing`, `SendOrderConfirmations`, `SendOrderUpdates`, `SendReviewReplies`, `AlertEmail`, `AbandonedBasketDays`, `UnpaidOrderHours`, `ReviewsNeedApproval`, `StockAlertPollSeconds`, `StockAlertUnsubscribeUrlTemplate`, `LowStockAlertLevel`, `LowStockAlertPollSeconds`. |
 | `PiranhaCommerce:Ecommerce:DisputeFiles` | Ecommerce | Size limits for dispute evidence documents. |
 | `PiranhaCommerce:Catalog:Import` | Catalog | `MaxRows` and `MaxBytes` for catalogue import. |

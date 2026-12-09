@@ -110,6 +110,7 @@ Stock is held per **location**: a warehouse, a shop, a van. A default location a
 Locations form a **tree** with the default one at the top (admin: Catalog > Locations), so a business can group them as it is organised: stores inside regions, or an online shop and several warehouses side by side.
 
 - Each location, the top one included, either **holds stock** or only groups others. Adjustments and transfers are refused at one that does not hold stock.
+- A location can have a **postcode** (a UK one, tidied to `NR1 3QN` form; a typo is refused). It is only used by the [nearest rule](#nearest-to-the-customer). `POST` and `PUT /stock-locations` take `postcode`: left out it is unchanged, empty it is cleared.
 - `POST` and `PUT /stock-locations` take `parentId` and `holdsStock`. Leave them out and a new location goes under the top one and holds stock; an update leaves them as they were.
 - **Holds stock** cannot be turned off while the location still has stock, or has a transfer on the way to or from it.
 - A location cannot be moved inside itself or anything inside it, and the top one cannot be moved or deactivated. To deactivate a location, first deactivate or move those inside it.
@@ -120,13 +121,23 @@ A role can be given at one location, and passed down to those inside it: see [Ro
 
 ### Locations that supply online orders
 
-Under **Orders > Online supply** you tick the locations that send online orders and put them in order of preference (`GET` and `PUT /online-supply` with `locationIds`, most preferred first, and optionally `rule`: `priority` or `staff`; changing it needs `settings.manage`). Until you do, there is one: the top location, or the one named in the older `PiranhaCommerce:Ecommerce:StockLocationId` setting, which saving this page replaces.
+Under **Orders > Online supply** you tick the locations that send online orders and put them in order of preference (`GET` and `PUT /online-supply` with `locationIds`, most preferred first, and optionally `rule`: `priority`, `staff` or `nearest`, and `locationsAnswerReturnRequests`; changing it needs `settings.manage`). Until you do, there is one: the top location, or the one named in the older `PiranhaCommerce:Ecommerce:StockLocationId` setting, which saving this page replaces.
 
 - **The shop offers what they hold between them.** Stock anywhere else is not for sale online.
 - **Each order takes its stock when it is placed.** The whole order comes from the most preferred location that has all of it. If none does, as few locations as possible are used, splitting a line if need be. With more than twelve supplying locations they are simply used in order.
 - **Where it came from is kept with the order** and shown to staff only (`GET /orders/{id}/allocations`, each row with `canFulfil` for the person asking; the choices have `canDecide`). Shoppers are not told.
 - **Changing the list leaves placed orders alone.** They are sent from, cancelled back to and returned to the locations they took from.
 - **Your own rule.** Register an `IOrderAllocationRule` and it can be chosen on the same page. Its answer is checked: each line exactly its quantity, from supplying locations, within what they have. Return `true` from `NeedsConfirmation` to have staff confirm its choices.
+
+#### Nearest to the customer
+
+The third rule built in (`nearest`). It works as priority order does, one location if any has it all, otherwise as few as possible, but **between equal choices the location nearest the buyer wins**, then the one higher in the list. "Fewest parcels first" is deliberate: a far warehouse that has everything beats two near ones that would split the order.
+
+- **Give each supplying location a postcode** under Catalog > Locations. One without a postcode is treated as furthest away. With this rule chosen, the Online supply page flags a postcode the service does not know, so a typo does not quietly turn this back into priority order.
+- **UK only for now.** If the delivery address is not in the UK (country `GB`), has no usable postcode, or the postcode service does not answer within a few seconds, the order is simply sent by priority order. Checkout never fails because of it.
+- **Privacy: while this rule is chosen, the buyer's postcode, and nothing else about them, is sent to the postcode service** (postcodes.io by default), and each supplying location's postcode too. Say so in your privacy notice. Nothing is sent under the other rules. Answers are kept in memory (a found postcode for a month, a failure for ten minutes), so each is asked about once.
+- **Settings and your own lookup.** `PiranhaCommerce:Ecommerce:PostcodeLookup:BaseUrl` (default `https://api.postcodes.io`; point it at your own copy of the open-source service to keep postcodes inside your network) and `TimeoutSeconds` (default 3). To use another service or your own data, register an `IPostcodeLocator` (`services.AddSingleton<IPostcodeLocator, T>()`); it receives only a postcode and returns a latitude and longitude, or null.
+- **Your own rule** can ask for something before the order is placed: `IOrderAllocationRule.PrepareAsync` runs outside the database transaction, only for the chosen rule, and its answer arrives as `AllocationRequest.Prepared`.
 
 #### Who sees and sends an order
 

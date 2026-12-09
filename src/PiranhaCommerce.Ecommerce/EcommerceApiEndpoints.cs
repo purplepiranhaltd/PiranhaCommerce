@@ -182,7 +182,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
 
         var supply = api.MapGroup("/online-supply").WithTags("Online supply").RequirePermission(Permissions.Access);
 
-        supply.MapGet("/", async (IOnlineSupplyService svc, CancellationToken ct) => Results.Ok(await svc.GetAsync(ct)));
+        supply.MapGet("/", async (IOnlineSupplyService svc, CancellationToken ct) => Results.Ok(await svc.GetCheckedAsync(ct)));
 
         supply.MapPut("/", async (OnlineSupplyInput input, IOnlineSupplyService svc, CancellationToken ct) => Results.Ok(await svc.SaveAsync(input, ct)))
             .RequirePermission(Permissions.SettingsManage);

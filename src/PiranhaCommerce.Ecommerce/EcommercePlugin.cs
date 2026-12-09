@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PiranhaCommerce.Api;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Core.Plugins;
@@ -23,6 +24,10 @@ public sealed class EcommercePlugin : IPiranhaCommercePlugin
         services.AddScoped<IStockLocationGuard, OnlineStockLocationGuard>();
         services.AddSingleton<IOrderAllocationRule, PriorityAllocationRule>();
         services.AddSingleton<IOrderAllocationRule, StaffDecideAllocationRule>();
+        services.AddSingleton<IOrderAllocationRule, NearestAllocationRule>();
+        services.AddOptions<PostcodeLookupOptions>().BindConfiguration(PostcodeLookupOptions.SectionName);
+        PostcodesIoLocator.Register(services);
+        services.TryAddSingleton<IPostcodeLocator, PostcodesIoLocator>();
         services.AddScoped<IOnlineSupplyService, OnlineSupplyService>();
         services.AddScoped<OrderAccess>();
         services.AddSingleton<PiranhaCommerce.Core.Events.IEventTypeContributor, EcommerceEventTypes>();

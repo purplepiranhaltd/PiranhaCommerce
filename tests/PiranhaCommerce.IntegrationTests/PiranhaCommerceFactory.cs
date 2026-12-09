@@ -76,10 +76,13 @@ public class PiranhaCommerceFactory: WebApplicationFactory<Program>, IAsyncLifet
         if (AlertEmail is { } alert) builder.UseSetting("PiranhaCommerce:Ecommerce:AlertEmail", alert);
         foreach (var (key, value) in ExtraSettings) builder.UseSetting(key, value);
         // Mail goes to memory so tests can read the links and codes it would have carried.
-        builder.ConfigureTestServices(s => { s.AddSingleton<IEmailSender>(Email); s.AddPaymentGateway<TestGateway>(); });
+        builder.ConfigureTestServices(s => { s.AddSingleton<IEmailSender>(Email); s.AddPaymentGateway<TestGateway>(); s.AddSingleton<PiranhaCommerce.Ecommerce.IPostcodeLocator>(Postcodes); });
     }
 
     public CapturingEmailSender Email { get; } = new();
+
+    /// <summary>Stands in for the postcode service, so no test ever reaches the real one.</summary>
+    public FakePostcodeLocator Postcodes { get; } = new();
 
     /// <summary>Sign-in attempts allowed per minute. High by default so the many sign-ins in the suite never trip it.</summary>
     protected virtual int SignInAttempts => 100_000;
@@ -218,5 +221,24 @@ public class PiranhaCommerceFactory: WebApplicationFactory<Program>, IAsyncLifet
             Assert.True((await roles.AddClaimAsync(role, new System.Security.Claims.Claim(StaffPermissionService.ClaimType, key))).Succeeded);
         Assert.True((await users.AddToRoleAsync(user, roleName)).Succeeded);
         return (email, password, (user.Id, roleName));
+    }
+}
+
+/// <summary>A fixed table of postcodes, a count of how often it was asked, and a way to make it fail.</summary>
+public sealed class FakePostcodeLocator : PiranhaCommerce.Ecommerce.IPostcodeLocator
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PiranhaCommerce.Ecommerce.GeoPoint> _known = new();
+    private int _calls;
+
+    public int Calls => Volatile.Read(ref _calls);
+    public bool Throw { get; set; }
+
+    public void Set(string postcode, double latitude, double longitude) => _known[PiranhaCommerce.Catalog.UkPostcode.Normalise(postcode)!] = new(latitude, longitude);
+
+    public Task<PiranhaCommerce.Ecommerce.GeoPoint?> LocateAsync(string postcode, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _calls);
+        if (Throw) throw new HttpRequestException("The postcode service is down.");
+        return Task.FromResult<PiranhaCommerce.Ecommerce.GeoPoint?>(_known.TryGetValue(PiranhaCommerce.Catalog.UkPostcode.Normalise(postcode) ?? "", out var point) ? point : null);
     }
 }

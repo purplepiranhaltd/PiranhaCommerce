@@ -46,7 +46,7 @@ internal sealed class StockLocationService(
         var parent = await ParentAsync(input.ParentId ?? StockLocations.DefaultId, ct);
         if (input.Active && !parent.Active) throw ParentInactive(parent);
 
-        var entity = new StockLocation { Code = code, Name = input.Name.Trim(), Active = input.Active, ParentId = parent.Id, HoldsStock = input.HoldsStock ?? true };
+        var entity = new StockLocation { Code = code, Name = input.Name.Trim(), Active = input.Active, ParentId = parent.Id, HoldsStock = input.HoldsStock ?? true, Postcode = PostcodeOf(input) };
         db.Add(entity);
         try
         {
@@ -103,9 +103,18 @@ internal sealed class StockLocationService(
         entity.Active = input.Active;
         entity.ParentId = parentId;
         entity.HoldsStock = holdsStock;
+        if (input.Postcode is not null) entity.Postcode = PostcodeOf(input);
         await db.SaveChangesAsync(ct);
         permissions.Invalidate();
         return ToDto(entity);
+    }
+
+    // Empty means none. Anything else must look like a UK postcode, so a typo is caught here and not quietly ignored later.
+    private static string? PostcodeOf(StockLocationInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Postcode)) return null;
+        return UkPostcode.Normalise(input.Postcode)
+            ?? throw new PiranhaCommerceValidationException(nameof(StockLocationInput.Postcode), "That does not look like a UK postcode, such as NR1 3QN.");
     }
 
     // Moving a location changes which passed-down roles reach it, so someone limited to part of the business could otherwise help themselves.
@@ -131,6 +140,6 @@ internal sealed class StockLocationService(
     private static StockLocationDto ToDto(StockLocation l)
     {
         var isRoot = l.Id == StockLocations.DefaultId;
-        return new(l.Id, l.Code, l.Name, l.Active, isRoot, isRoot ? null : l.ParentId ?? StockLocations.DefaultId, l.HoldsStock);
+        return new(l.Id, l.Code, l.Name, l.Active, isRoot, isRoot ? null : l.ParentId ?? StockLocations.DefaultId, l.HoldsStock, l.Postcode);
     }
 }
