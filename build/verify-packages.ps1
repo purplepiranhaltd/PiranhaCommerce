@@ -124,7 +124,7 @@ Get-ChildItem $warranty -Include *.cs,*.razor -Recurse | Where-Object { $_.FullN
 foreach ($id in 'PiranhaCommerce.Audit.Admin', 'PiranhaCommerce.Webhooks.Admin', 'PiranhaCommerce.Ecommerce.Admin', 'PiranhaCommerce.Customers.Admin', 'PiranhaCommerce.Email.Smtp.Admin', 'PiranhaCommerce.Email.Outbox.Admin', 'PiranhaCommerce.Storage.LocalDisk', 'PiranhaCommerce.Imaging.Skia', 'PiranhaCommerce.Customers.SocialSignIn.Admin', 'PiranhaCommerce.Data.SqlServer') {
     Run dotnet @('add', 'package', $id, '--version', $version, '--no-restore') $app | Out-Null
 }
-Run dotnet @('add', 'package', 'Microsoft.EntityFrameworkCore.Design', '--version', '10.0.15', '--no-restore') $app | Out-Null
+Run dotnet @('add', 'package', 'Microsoft.EntityFrameworkCore.Design', '--version', '10.0.16', '--no-restore') $app | Out-Null
 $csproj = Join-Path $app 'ConsumerApp.csproj'
 $extra = if ($OmitWebAssetsProperty) { '' } else { '<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>' }
 (Get-Content $csproj -Raw).Replace('<Nullable>enable</Nullable>', "<Nullable>enable</Nullable><TreatWarningsAsErrors>false</TreatWarningsAsErrors>$extra") | Set-Content $csproj -Encoding utf8
