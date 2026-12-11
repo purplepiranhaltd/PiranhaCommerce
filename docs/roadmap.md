@@ -37,7 +37,10 @@ engine you build a shop on. Order of work, each marked built or open:
    limits per customer.
 6. **Outbound webhooks: built** (order placed and stage changed, payment received and refunded, shipment, return, dispute opened and closed). Open for webhooks: events for product,
    customer and stock changes, a per-endpoint rate limit, and blocking addresses that resolve to private networks.
-7. **Shipping zones and carriers:** built (zones by country and postcode area, rates by zone, carriers with tracking links). Rates by basket value, live carrier rates, labels, pick-up in store and delivery dates: open.
+7. **Shipping zones and carriers:** built (zones by country and postcode area, rates by zone, carriers with tracking links). **Shipping providers: built**: a plug-in point
+   (`IShippingRateProvider`, with a `PrepareAsync` step outside the checkout transaction for carriers), and the manual rates moved into their own package
+   (`PiranhaCommerce.Shipping.Manual`), now by destination, weight and basket value, with a fixed amount, a percentage of the basket and a charge per kg. Rates by item count,
+   labels, pick-up in store and delivery dates: open.
    **Later: the real carriers.** Live rates and labels for the carriers the shop actually uses (Royal Mail, DPD, Evri, Parcelforce, ShipStation and so on): needs the owner's carrier accounts and
    a choice of which first. Never call a carrier from inside the checkout transaction; fetch rates before it and keep the chosen price on the quote.
 8. **Multi-currency and translations:** open, heaviest design work (see the Translations section).
@@ -47,7 +50,7 @@ engine you build a shop on. Order of work, each marked built or open:
 Also open from the comparison, with where each stands:
 
 - **Payments:** other gateways (PayPal, Adyen and others). Stripe, gift vouchers, refunds, disputes and reconciliation are built.
-- **Shipping:** live carrier rates and labels (item 7). Zones, rates and tracking links are built.
+- **Shipping:** live carrier rates and labels (item 7). Zones, manual rates (by weight and basket value), the carrier plug-in point and tracking links are built.
 - **Currency and language:** multi-currency and translations (item 8).
 - **Accounts:** reward points, customer-defined attributes. Finer staff permissions and API keys for integrations are built (see the staff guide).
 - **Marketing and content:** a newsletter list (nopCommerce 4.90 has several), multiple wishlists per shopper, request-a-quote, and AI help with product text. Blogs, news, polls, forums and themes are out of scope.
@@ -208,8 +211,8 @@ Where the rest stands:
 - Payment gateways: the plugin point is built (start a payment, signed webhooks, idempotent recording; tested with a fake gateway).
   Stripe is built (`PiranhaCommerce.Payments.Stripe`). Unreconciled payments are listed in the admin (retry or resolve with a note).
   An email alert goes to `AlertEmail` when something lands on that list. Disputes and failed refunds are recorded and alerted. Dispute evidence files are built. Not built: a shopper-facing "payment pending" state, and payment on delayed methods that confirm days later.
-- Shipping: a flat price per method (optionally free above a spend), or rates by destination country and basket weight. Zones (countries or postcode
-  areas) and carriers with tracking links are built. Not built: rates by basket value or item count, dimensional weight, live rates and labels.
+- Shipping: methods priced by a replaceable provider; the manual one charges one price, or by destination, weight and basket value (optionally free above a spend).
+  Zones (countries or postcode areas) and carriers with tracking links are built. Not built: rates by item count, dimensional weight, live rates and labels.
 - Tax: classes and per-country rates are built, prices are entered tax-exclusive; see "Tax: what is left" above.
 - Fulfilment: parcels, tracking, partial shipment, returns (with a restock choice per line) and refunds through the provider are built. Not built:
   return labels, exchanges, automatic expiry of unanswered return requests,

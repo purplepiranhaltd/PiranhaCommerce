@@ -14,7 +14,8 @@ builder.Services.AddPiranhaCommerceCore()
     .AddPiranhaCommerceApi()
     .AddPiranhaCommerceAdmin()
     .AddPlugin<EcommercePlugin>()
-    .AddPlugin<EcommerceAdminPlugin>();
+    .AddPlugin<EcommerceAdminPlugin>()
+    .AddPlugin<ManualShippingAdminPlugin>();
 ```
 
 A plugin lists the plugins it needs in `Requires` (typed instances from packages it references). They are registered
@@ -48,3 +49,30 @@ and `system` for pages about running the system (Plugins, Webhooks and Audit log
 **Buttons on table rows.** Use `<RowButton Icon="edit" Label="Edit" OnClick="..." />` in a `<td class="actions">`, so your pages match the others. The label is the tooltip. For something that cannot be undone, use `<ConfirmRowButton Icon="trash" Label="Delete" Item="id" OnConfirm="..." />`, which asks first. The icon names are listed in `AdminIcons.cs`; an unknown name shows a dot.
 
 Removing a plugin is also a host migration: remove the registration, then add a migration that drops its tables.
+
+## Writing a shipping provider
+
+A shipping provider prices the shipping methods that name it. `src/PiranhaCommerce.Shipping.Manual` is a complete one, written to be copied; its
+`ManualShipping.cs` is in the order you would write your own:
+
+1. **Your data**, if you keep any (the manual one keeps rate rows), mapped by an `IModelContributor`. Then a host migration, as for any plugin.
+2. **The provider**: implement `IShippingRateProvider` and register it with `services.AddShippingRateProvider<YourProvider>()` (it is scoped, so it can
+   take the database context).
+   - `Key` is stored on every method that uses it, so never change it once released. `Title` is what staff see.
+   - `PriceAsync(request)` returns what the method costs for the parcel, or **null when it does not serve it** (a destination or weight it does not cover);
+     the method is then left out of the options and refused at checkout. The request carries the parcel (destination, total weight, each line with its
+     weight, the currency) and `GoodsValue`, the goods after discounts.
+   - Return the price before tax, "free over" and free-shipping discounts: the shop applies those to every provider.
+   - `SettingsPath(methodId)`, optional, is the admin page where staff set the method's prices; the Shipping methods page links to it.
+3. **Setting it up**: a service with `[RequiresPermission(Permissions.SettingsManage)]` on the methods that change things, API endpoints, and an admin page in a
+   separate `.Admin` package.
+4. **A plugin class** that registers all of it and lists `EcommercePlugin` in `Requires`.
+
+**Asking a carrier over the network.** `PriceAsync` runs **inside the checkout transaction**, with the basket, the stock and discount counters locked, so it must
+not wait on another service. Do that in `PrepareAsync(parcel)` instead: it runs first, outside any transaction (for a quote, just before the price is asked
+for), and whatever it returns arrives in `PriceAsync` as `request.Prepared`. Give your HTTP client a short timeout. If `PrepareAsync` throws, the method is treated as
+not available for that parcel, so a carrier that is down never stops checkout with the other methods. `GoodsValue` is not known in `PrepareAsync`: a carrier that
+charges by value should ask for its rate there and work out the value part in `PriceAsync`.
+
+**Zones.** A provider that prices by shipping zone can find a destination's zone with `ShippingZoneRules.ResolveAsync`. If it stores zone ids, register an
+`IShippingZoneUsage` so the zone pages count its uses, and stop a used zone being deleted (a restricting foreign key does that).

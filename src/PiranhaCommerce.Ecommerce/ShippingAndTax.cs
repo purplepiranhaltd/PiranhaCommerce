@@ -8,12 +8,16 @@ using PiranhaCommerce.Core.Identity;
 
 namespace PiranhaCommerce.Ecommerce;
 
-/// <summary>A way of getting an order to the buyer, at a fixed price (optionally free above a spend).</summary>
+/// <summary>
+/// A way of getting an order to the buyer. What it costs is worked out by its <see cref="Provider"/> (see <see cref="IShippingRateProvider"/>);
+/// the shop then applies <see cref="FreeOver"/> and any free-shipping discount.
+/// </summary>
 [Audited]
 public class ShippingMethod : AuditableEntity
 {
     public required string Name { get; set; }
-    public decimal Price { get; set; }
+    /// <summary>The <see cref="IShippingRateProvider.Key"/> that prices this method.</summary>
+    public string Provider { get; set; } = "manual";
     /// <summary>Shipping is free when the basket subtotal reaches this amount.</summary>
     public decimal? FreeOver { get; set; }
     public bool Active { get; set; } = true;
@@ -59,125 +63,32 @@ public class TaxRule : AuditableEntity
 public sealed class ShippingMethodInput
 {
     [Required, StringLength(100, MinimumLength = 1)] public string Name { get; set; } = "";
-    [Range(0, 1_000_000)] public decimal Price { get; set; }
+    /// <summary>The provider that prices the method (see <c>GET /shipping-providers</c>). Left out: the only one installed, or "manual".</summary>
+    [StringLength(50)] public string? Provider { get; set; }
     [Range(0, 1_000_000_000)] public decimal? FreeOver { get; set; }
     public bool Active { get; set; } = true;
     [Range(0, 10_000)] public int Position { get; set; }
 }
 
-/// <param name="RateCount">How many rate rows the method has. Zero means the flat <paramref name="Price"/> applies everywhere.</param>
-public sealed record ShippingMethodDto(Guid Id, string Name, decimal Price, decimal? FreeOver, bool Active, int Position, int RateCount = 0);
-
-/// <summary>
-/// One price band of a shipping method: for a destination country (or <c>*</c> for every other country) and a basket weight from
-/// <see cref="MinWeightGrams"/> (inclusive) up to <see cref="MaxWeightGrams"/> (exclusive; null for no upper limit).
-/// A method with no rate rows charges its flat price everywhere. With rate rows, a destination or weight no row covers is not served by the method.
-/// </summary>
-[Audited]
-public class ShippingRate : Entity
-{
-    public Guid ShippingMethodId { get; set; }
-
-    /// <summary>The destination country (or <c>*</c>), for a rate set by country. Empty for a rate set by zone.</summary>
-    public string? CountryCode { get; set; }
-
-    /// <summary>The zone, for a rate set by zone. A method uses one kind or the other, never both.</summary>
-    public Guid? ZoneId { get; set; }
-    public int MinWeightGrams { get; set; }
-    public int? MaxWeightGrams { get; set; }
-    public decimal Price { get; set; }
-}
-
-public sealed class ShippingRateInput : IValidatableObject
-{
-    /// <summary>The destination country, or * for every other country. Give this or <see cref="ZoneId"/>, not both.</summary>
-    [RegularExpression(@"^(\*|[A-Za-z]{2})$", ErrorMessage = "Use a two-letter country code such as GB, or * for every other country.")]
-    public string? CountryCode { get; set; }
-
-    /// <summary>A shipping zone (countries, or postcode areas). Give this or <see cref="CountryCode"/>, not both.</summary>
-    public Guid? ZoneId { get; set; }
-    [Range(0, 100_000_000)] public int MinWeightGrams { get; set; }
-    [Range(1, 100_000_000)] public int? MaxWeightGrams { get; set; }
-    [Range(0, 1_000_000)] public decimal Price { get; set; }
-
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-    {
-        var hasCountry = !string.IsNullOrWhiteSpace(CountryCode);
-        if (hasCountry == (ZoneId is not null))
-            yield return new ValidationResult("Give a country or a zone for each rate, not both and not neither.", [nameof(CountryCode)]);
-    }
-}
-
-/// <summary>Replaces the whole set of rates of a method. An empty list goes back to the flat price.</summary>
-public sealed class ShippingRatesInput
-{
-    public List<ShippingRateInput> Rates { get; set; } = [];
-}
-
-/// <param name="CountryCode">Empty for a rate set by zone (see <paramref name="ZoneId"/>).</param>
-public sealed record ShippingRateDto(Guid Id, string CountryCode, int MinWeightGrams, int? MaxWeightGrams, decimal Price, Guid? ZoneId = null, string? ZoneName = null);
+/// <param name="ProviderTitle">Null when the provider is not installed: the method is then never offered.</param>
+/// <param name="SettingsPath">The admin page where its prices are set, when the provider has one.</param>
+public sealed record ShippingMethodDto(Guid Id, string Name, string Provider, decimal? FreeOver, bool Active, int Position, string? ProviderTitle = null, string? SettingsPath = null);
 
 /// <summary>A shipping method a basket can use for a destination, with what it would cost.</summary>
 public sealed record ShippingOptionDto(Guid Id, string Name, decimal Price);
 
-/// <summary>Works out what a method charges for a destination and weight, before any free-over rule.</summary>
-public static class ShippingRates
-{
-    public const string Fallback = "*";
-
-    /// <summary>
-    /// The flat price when the method has no rates. Otherwise the rate for the destination: rows for that exact country take
-    /// precedence over the <c>*</c> rows, and the row whose weight band holds the basket weight sets the price. Null when nothing covers it
-    /// (the method is not available for that destination and basket).
-    /// </summary>
-    public static decimal? PriceFor(ShippingMethod method, IReadOnlyList<ShippingRate> rates, string countryCode, long weightGrams, Guid? zoneId = null)
-    {
-        if (rates.Count == 0) return method.Price;
-
-        // A method priced by zone serves only the zones it has rates for: a destination in another zone (or in none) is not served, never given a nearby zone's price.
-        if (rates.Any(r => r.ZoneId is not null))
-            return zoneId is null ? null : rates.Where(r => r.ZoneId == zoneId).FirstOrDefault(r => weightGrams >= r.MinWeightGrams && (r.MaxWeightGrams is null || weightGrams < r.MaxWeightGrams))?.Price;
-
-        var exact = rates.Where(r => string.Equals(r.CountryCode, countryCode, StringComparison.OrdinalIgnoreCase)).ToList();
-        var pool = exact.Count > 0 ? exact : rates.Where(r => r.CountryCode == Fallback).ToList();
-        return pool.FirstOrDefault(r => weightGrams >= r.MinWeightGrams && (r.MaxWeightGrams is null || weightGrams < r.MaxWeightGrams))?.Price;
-    }
-
-    /// <summary>The first problem with a set of rows, or null: a band must end after it starts, and bands for one country must not overlap.</summary>
-    public static string? Problem(IReadOnlyList<ShippingRateInput> rates)
-    {
-        foreach (var r in rates)
-            if (r.MaxWeightGrams is { } max && max <= r.MinWeightGrams) return "A weight band must end above where it starts.";
-        if (rates.Any(r => r.ZoneId is not null) && rates.Any(r => r.ZoneId is null))
-            return "A method sets its rates by country or by zone, not both.";
-        foreach (var group in rates.GroupBy(r => r.ZoneId?.ToString() ?? (r.CountryCode ?? "").ToUpperInvariant()))
-        {
-            var ordered = group.OrderBy(r => r.MinWeightGrams).ToList();
-            for (var i = 1; i < ordered.Count; i++)
-                if (ordered[i - 1].MaxWeightGrams is null || ordered[i - 1].MaxWeightGrams > ordered[i].MinWeightGrams)
-                    return $"The weight bands for {(group.First().ZoneId is null ? group.Key : "one zone")} overlap.";
-        }
-        return null;
-    }
-}
-
 internal static class ShippingPricing
 {
-    /// <summary>Total weight in grams. A product with no weight set counts as nothing.</summary>
-    public static async Task<long> WeightAsync(PiranhaCommerceDbContext db, IReadOnlyCollection<(Guid ProductId, int Quantity)> lines, CancellationToken ct)
+    /// <summary>The parcel a basket makes: each line with its product's weight, and the total. A product with no weight set counts as nothing.</summary>
+    public static async Task<ShippingParcel> ParcelAsync(PiranhaCommerceDbContext db, Guid methodId, string countryCode, string? postalCode,
+        IReadOnlyCollection<(Guid ProductId, int Quantity)> lines, string currency, CancellationToken ct)
     {
         var ids = lines.Select(l => l.ProductId).ToList();
         var weights = (await db.Set<ProductListing>().AsNoTracking().Where(l => ids.Contains(l.ProductId) && l.WeightGrams != null)
-            .Select(l => new { l.ProductId, l.WeightGrams }).ToListAsync(ct)).ToDictionary(x => x.ProductId, x => (long)x.WeightGrams!.Value);
-        return lines.Sum(l => l.Quantity * weights.GetValueOrDefault(l.ProductId));
-    }
-
-    /// <summary>What the method charges for this destination and weight; null when it does not serve them.</summary>
-    public static async Task<decimal?> PriceAsync(PiranhaCommerceDbContext db, ShippingMethod method, string countryCode, string? postalCode, long weightGrams, CancellationToken ct)
-    {
-        var rates = await db.Set<ShippingRate>().AsNoTracking().Where(r => r.ShippingMethodId == method.Id).ToListAsync(ct);
-        var zone = rates.Any(r => r.ZoneId is not null) ? await ShippingZoneRules.ResolveAsync(db, countryCode, postalCode, ct) : null;
-        return ShippingRates.PriceFor(method, rates, countryCode, weightGrams, zone);
+            .Select(l => new { l.ProductId, l.WeightGrams }).ToListAsync(ct)).ToDictionary(x => x.ProductId, x => x.WeightGrams);
+        var parcelLines = lines.Select(l => new ShippingParcelLine(l.ProductId, l.Quantity, weights.GetValueOrDefault(l.ProductId))).ToList();
+        return new ShippingParcel(methodId, countryCode.Trim().ToUpperInvariant(), string.IsNullOrWhiteSpace(postalCode) ? null : postalCode.Trim(),
+            parcelLines.Sum(l => (long)l.Quantity * (l.WeightGrams ?? 0)), parcelLines, currency.ToUpperInvariant());
     }
 }
 
@@ -233,9 +144,20 @@ public sealed record QuoteLineDto(
 /// <summary>The one place totals are worked out, used by the quote and by checkout so they can never disagree.</summary>
 public static class OrderPricing
 {
-    /// <param name="price">What the method charges here when that is not its flat price (a rate for the destination and weight).</param>
+    /// <param name="price">What the method's provider charges for this parcel.</param>
     public static decimal ShippingFor(ShippingMethod? method, decimal subtotal, decimal? price = null)
-        => method is null ? 0m : method.FreeOver is { } free && subtotal >= free ? 0m : price ?? method.Price;
+        => method is null ? 0m : method.FreeOver is { } free && subtotal >= free ? 0m : price ?? 0m;
+
+    /// <summary>
+    /// What the buyer pays for the goods after every discount: the figure shipping is priced on (rates by basket value, "free over").
+    /// Worked out exactly as <see cref="Calculate"/> does, so a provider is asked about the same amount the order then shows.
+    /// </summary>
+    public static decimal GoodsAfterDiscount(IReadOnlyList<decimal> lineTotals, decimal discount, IReadOnlyList<decimal>? ruleShares = null)
+    {
+        var first = ruleShares ?? new decimal[lineTotals.Count];
+        var promo = PromotionRules.Allocate(lineTotals.Select((l, i) => l - first[i]).ToList(), discount);
+        return lineTotals.Sum() - first.Sum() - promo.Sum();
+    }
 
     /// <summary>
     /// Every money figure of an order, worked out in one place so the quote and checkout can never disagree:
@@ -313,28 +235,30 @@ internal static class TaxLookup
 public interface IShippingService
 {
     Task<IReadOnlyList<ShippingMethodDto>> ListAsync(bool activeOnly, CancellationToken ct = default);
+
+    /// <summary>The installed providers a method can use.</summary>
+    IReadOnlyList<ShippingProviderDto> ListProviders();
+
+    /// <summary>Validation error when the provider is not installed.</summary>
     [RequiresPermission(Permissions.SettingsManage)]
     Task<ShippingMethodDto> CreateAsync(ShippingMethodInput input, CancellationToken ct = default);
-
-    /// <summary>The method's rate rows, oldest first by country then weight. Null when the method does not exist.</summary>
-    Task<IReadOnlyList<ShippingRateDto>?> GetRatesAsync(Guid id, CancellationToken ct = default);
-
-    /// <summary>Replaces all the method's rates (an empty list goes back to the flat price). Null when the method does not exist; a validation error when bands overlap.</summary>
-    [RequiresPermission(Permissions.SettingsManage)]
-    Task<IReadOnlyList<ShippingRateDto>?> SetRatesAsync(Guid id, ShippingRatesInput input, CancellationToken ct = default);
     [RequiresPermission(Permissions.SettingsManage)]
     Task<ShippingMethodDto?> UpdateAsync(Guid id, ShippingMethodInput input, CancellationToken ct = default);
-    /// <summary>Orders keep their own copy of the method name and price, so deleting is always safe.</summary>
+    /// <summary>Orders keep their own copy of the method name and price, so deleting is always safe. The provider's own settings for it go too.</summary>
     [RequiresPermission(Permissions.SettingsManage)]
     Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
 }
 
-internal sealed class ShippingService(PiranhaCommerceDbContext db) : IShippingService
+internal sealed class ShippingService(PiranhaCommerceDbContext db, IEnumerable<IShippingRateProvider> providers) : IShippingService
 {
     public async Task<IReadOnlyList<ShippingMethodDto>> ListAsync(bool activeOnly, CancellationToken ct = default)
-        => await db.Set<ShippingMethod>().AsNoTracking().Where(m => !activeOnly || m.Active)
-            .OrderBy(m => m.Position).ThenBy(m => m.Name).ThenBy(m => m.Id)
-            .Select(m => new ShippingMethodDto(m.Id, m.Name, m.Price, m.FreeOver, m.Active, m.Position, db.Set<ShippingRate>().Count(r => r.ShippingMethodId == m.Id))).ToListAsync(ct);
+    {
+        var methods = await db.Set<ShippingMethod>().AsNoTracking().Where(m => !activeOnly || m.Active)
+            .OrderBy(m => m.Position).ThenBy(m => m.Name).ThenBy(m => m.Id).ToListAsync(ct);
+        return methods.Select(ToDto).ToList();
+    }
+
+    public IReadOnlyList<ShippingProviderDto> ListProviders() => providers.Select(p => new ShippingProviderDto(p.Key, p.Title)).ToList();
 
     public async Task<ShippingMethodDto> CreateAsync(ShippingMethodInput input, CancellationToken ct = default)
     {
@@ -354,59 +278,31 @@ internal sealed class ShippingService(PiranhaCommerceDbContext db) : IShippingSe
         Apply(m, input);
         m.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        return ToDto(m) with { RateCount = await db.Set<ShippingRate>().CountAsync(r => r.ShippingMethodId == id, ct) };
-    }
-
-    public async Task<IReadOnlyList<ShippingRateDto>?> GetRatesAsync(Guid id, CancellationToken ct = default)
-    {
-        if (!await db.Set<ShippingMethod>().AnyAsync(m => m.Id == id, ct)) return null;
-        return await db.Set<ShippingRate>().AsNoTracking().Where(r => r.ShippingMethodId == id)
-            .OrderBy(r => r.CountryCode).ThenBy(r => r.ZoneId).ThenBy(r => r.MinWeightGrams).ThenBy(r => r.Id)
-            .Select(r => new ShippingRateDto(r.Id, r.CountryCode ?? "", r.MinWeightGrams, r.MaxWeightGrams, r.Price, r.ZoneId,
-                r.ZoneId == null ? null : db.Set<ShippingZone>().Where(z => z.Id == r.ZoneId).Select(z => z.Name).FirstOrDefault())).ToListAsync(ct);
-    }
-
-    public async Task<IReadOnlyList<ShippingRateDto>?> SetRatesAsync(Guid id, ShippingRatesInput input, CancellationToken ct = default)
-    {
-        if (input.Rates is null || input.Rates.Count > 200) throw new PiranhaCommerceValidationException(nameof(ShippingRatesInput.Rates), "Give at most 200 rates.");
-        foreach (var r in input.Rates) ModelValidator.ValidateOrThrow(r); // the list is not walked by the validator, so each row is
-        if (ShippingRates.Problem(input.Rates) is { } problem) throw new PiranhaCommerceValidationException(nameof(ShippingRatesInput.Rates), problem);
-        var zoneIds = input.Rates.Where(r => r.ZoneId is not null).Select(r => r.ZoneId!.Value).Distinct().ToList();
-        if (zoneIds.Count > 0 && await db.Set<ShippingZone>().CountAsync(z => zoneIds.Contains(z.Id), ct) != zoneIds.Count)
-            throw new PiranhaCommerceValidationException(nameof(ShippingRatesInput.Rates), "One of the zones does not exist.");
-
-        var strategy = db.Database.CreateExecutionStrategy();
-        var found = await strategy.ExecuteInTransactionAsync(
-            async token =>
-            {
-                db.ChangeTracker.Clear();
-                // Touch the method row first: two simultaneous replacements then run one after the other instead of mixing their rows.
-                var touched = await db.Set<ShippingMethod>().Where(m => m.Id == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.UpdatedUtc, (DateTimeOffset?)DateTimeOffset.UtcNow), token);
-                if (touched == 0) return false;
-                await db.DeleteTrackedAsync<ShippingRate>(r => r.ShippingMethodId == id, token);
-                foreach (var r in input.Rates)
-                    db.Add(new ShippingRate
-                    {
-                        ShippingMethodId = id, CountryCode = r.ZoneId is null ? r.CountryCode!.ToUpperInvariant() : null, ZoneId = r.ZoneId, MinWeightGrams = r.MinWeightGrams,
-                        MaxWeightGrams = r.MaxWeightGrams, Price = r.Price,
-                    });
-                await db.SaveChangesAsync(token);
-                return true;
-            },
-            async token => await db.Set<ShippingRate>().AsNoTracking().CountAsync(r => r.ShippingMethodId == id, token) == input.Rates.Count,
-            ct);
-        return found ? await GetRatesAsync(id, ct) : null;
+        return ToDto(m);
     }
 
     public async Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
         => await db.DeleteTrackedAsync<ShippingMethod>(m => m.Id == id, ct) > 0;
 
-    private static void Apply(ShippingMethod m, ShippingMethodInput i)
+    private void Apply(ShippingMethod m, ShippingMethodInput i)
     {
-        m.Name = i.Name.Trim(); m.Price = i.Price; m.FreeOver = i.FreeOver; m.Active = i.Active; m.Position = i.Position;
+        m.Name = i.Name.Trim(); m.FreeOver = i.FreeOver; m.Active = i.Active; m.Position = i.Position;
+        // Left out on an update: the method keeps its provider. Left out on a new method: the only one installed, else "manual".
+        var key = i.Provider?.Trim();
+        if (string.IsNullOrEmpty(key))
+        {
+            if (db.Entry(m).State != EntityState.Detached) return;
+            key = providers.Count() == 1 ? providers.First().Key : "manual";
+        }
+        m.Provider = ShippingProviders.Find(providers, key)?.Key
+                     ?? throw new PiranhaCommerceValidationException(nameof(ShippingMethodInput.Provider), "That shipping provider is not installed.");
     }
 
-    private static ShippingMethodDto ToDto(ShippingMethod m) => new(m.Id, m.Name, m.Price, m.FreeOver, m.Active, m.Position);
+    private ShippingMethodDto ToDto(ShippingMethod m)
+    {
+        var provider = ShippingProviders.Find(providers, m.Provider);
+        return new(m.Id, m.Name, m.Provider, m.FreeOver, m.Active, m.Position, provider?.Title, provider?.SettingsPath(m.Id));
+    }
 }
 
 public interface ITaxService

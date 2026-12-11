@@ -23,7 +23,7 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
 
     private static async Task<ShippingMethodDto> NewMethod(HttpClient c, decimal price, decimal? freeOver = null, bool active = true)
     {
-        var r = await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Ship " + Tag(), Price = price, FreeOver = freeOver, Active = active });
+        var r = await ShippingTest.PostMethodAsync(c, new ShippingMethodInput { Name = "Ship " + Tag(), FreeOver = freeOver, Active = active }, price);
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return await Read<ShippingMethodDto>(r);
     }
@@ -96,7 +96,7 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
             Assert.Equal(20m, order.TaxRate);
 
             // editing or deleting the settings later never changes the order
-            await c.PutAsJsonAsync($"/api/v1/shipping-methods/{method.Id}", new ShippingMethodInput { Name = "Renamed", Price = 99m });
+            await c.PutAsJsonAsync($"/api/v1/shipping-methods/{method.Id}", new ShippingMethodInput { Name = "Renamed" });
             await c.PutAsJsonAsync($"/api/v1/tax-rules/{rule.Id}", new TaxRuleInput { CountryCode = "GB", Name = "Changed", Rate = 5m });
             await c.DeleteAsync($"/api/v1/shipping-methods/{method.Id}");
             var again = await Read<OrderDto>(await c.GetAsync($"/api/v1/orders/{order.Id}"));

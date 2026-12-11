@@ -204,8 +204,9 @@ public sealed class SampleDataSeeder(
         async Task Method(string name, decimal price, decimal? freeOver, int position, Guid zone)
         {
             if (methods.Any(m => m.Name == name)) return;
-            var m = await shipping.CreateAsync(new ShippingMethodInput { Name = name, Price = price, FreeOver = freeOver, Position = position }, ct);
-            await shipping.SetRatesAsync(m.Id, new ShippingRatesInput { Rates = [new ShippingRateInput { ZoneId = zone, Price = price }] }, ct);
+            var m = await shipping.CreateAsync(new ShippingMethodInput { Name = name, Provider = "manual", FreeOver = freeOver, Position = position }, ct);
+            await sp.GetRequiredService<PiranhaCommerce.Shipping.Manual.IManualShippingRateService>()
+                .SetRatesAsync(m.Id, new PiranhaCommerce.Shipping.Manual.ManualShippingRatesInput { Rates = [new() { ZoneId = zone, Price = price }] }, ct);
         }
         await Method("Standard delivery (3-5 working days)", 3.95m, 40m, 1, uk.Id);
         await Method("Next working day delivery", 6.95m, null, 2, uk.Id);

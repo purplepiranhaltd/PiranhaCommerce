@@ -54,7 +54,7 @@ public interface IBasketService
     Task<QuoteDto?> QuoteAsync(Guid basketId, QuoteInput input, CancellationToken ct = default);
 }
 
-internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustomerService customers, IOptions<EcommerceOptions> options) : IBasketService
+internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustomerService customers, IOptions<EcommerceOptions> options, IEnumerable<IShippingRateProvider> shippingProviders) : IBasketService
 {
     public async Task<BasketDto> CreateAsync(BasketCreateInput input, CancellationToken ct = default)
     {
@@ -248,15 +248,6 @@ internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustom
             method = methods.FirstOrDefault(m => m.Id == input.ShippingMethodId)
                      ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "Choose an available shipping method.");
 
-        // By weight and destination, when the method has rates: the same lookup checkout uses.
-        decimal? shippingPrice = null;
-        if (method is not null)
-        {
-            var weight = await ShippingPricing.WeightAsync(db, basket.Lines.Select(l => (l.ProductId, l.Quantity)).ToList(), ct);
-            shippingPrice = await ShippingPricing.PriceAsync(db, method, input.CountryCode.ToUpperInvariant(), input.PostalCode, weight, ct)
-                ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
-        }
-
         // A code that cannot be used right now is reported and left out of the price; checkout would refuse it.
         // Discount rules (automatic ones, and the one whose code was entered) come first; a promo code then takes what it takes from what is left.
         var plan = await DiscountEngine.PlanAsync(db, basket.CustomerId,  basket.PromotionCode,
@@ -268,6 +259,17 @@ internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustom
             var promo = await db.Set<Promotion>().AsNoTracking().FirstOrDefaultAsync(p => p.Code == code, ct);
             problem = PromotionRules.Problem(promo, basket.Subtotal, DateTimeOffset.UtcNow, await PromotionEligibility.Async(db, promo, basket.CustomerId, ct));
             if (problem is null) discount = PromotionRules.Discount(promo!, basket.Subtotal - plan.Total);
+        }
+
+        // Shipping is priced on the goods after discounts, so it is asked for now: the same figures checkout gives the provider.
+        decimal? shippingPrice = null;
+        if (method is not null)
+        {
+            var provider = ShippingProviders.Find(shippingProviders, method.Provider);
+            var parcel = await ShippingPricing.ParcelAsync(db, method.Id, input.CountryCode, input.PostalCode, basket.Lines.Select(l => (l.ProductId, l.Quantity)).ToList(), basket.Currency, ct);
+            var goods = OrderPricing.GoodsAfterDiscount(basket.Lines.Select(l => l.LineTotal).ToList(), discount, plan.LineDiscounts);
+            shippingPrice = (provider is null ? null : await ShippingProviders.QuoteAsync(provider, parcel, goods, ct))
+                ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
         }
 
         var (rules, defaultClass) = await TaxLookup.LoadAsync(db, ct);

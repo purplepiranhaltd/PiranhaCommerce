@@ -47,7 +47,7 @@ public interface IOrderService
 
 internal sealed partial class OrderService(
     PiranhaCommerceDbContext db, IStockService stock, ICustomerService customers, IOptions<EcommerceOptions> options,
-    IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules,
+    IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules, IEnumerable<IShippingRateProvider> shippingProviders,
     IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
     public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false)
@@ -162,6 +162,20 @@ internal sealed partial class OrderService(
             logger.LogWarning("Choosing where to send an order from could not use its extra step ({Reason}); priority order is used.", ex.GetType().Name);
         }
 
+        // The shipping provider's own preparation (a carrier asked for rates), likewise outside the transaction.
+        object? shippingPrepared = null;
+        Guid? shippingPreparedFor = null;
+        if (input.ShippingMethodId is { } chosen
+            && await db.Set<ShippingMethod>().AsNoTracking().FirstOrDefaultAsync(m => m.Id == chosen && m.Active, ct) is { } chosenMethod
+            && ShippingProviders.Find(shippingProviders, chosenMethod.Provider) is { } chosenProvider)
+        {
+            var quantities = await db.Set<BasketLine>().AsNoTracking().Where(l => l.BasketId == basketId).Select(l => new { l.ProductId, l.Quantity }).ToListAsync(ct);
+            var parcel = await ShippingPricing.ParcelAsync(db, chosen, input.ShippingAddress!.CountryCode, input.ShippingAddress.PostalCode,
+                quantities.Select(q => (q.ProductId, q.Quantity)).ToList(), currency, ct);
+            shippingPrepared = await ShippingProviders.PrepareAsync(chosenProvider, parcel, ct);
+            shippingPreparedFor = chosen;
+        }
+
         var strategy = db.Database.CreateExecutionStrategy();
         try
         {
@@ -201,13 +215,6 @@ internal sealed partial class OrderService(
                     var subtotal = lines.Sum(l => l.Price * l.Quantity);
                     var country = input.ShippingAddress!.CountryCode.Trim().ToUpperInvariant();
                     var method = await ChooseShippingAsync(input.ShippingMethodId, token);
-                    decimal? shippingPrice = null; // by weight and destination when the method has rates
-                    if (method is not null)
-                    {
-                        var weight = await ShippingPricing.WeightAsync(db, lines.Select(l => (l.Id, l.Quantity)).ToList(), token);
-                        shippingPrice = await ShippingPricing.PriceAsync(db, method, country, input.ShippingAddress.PostalCode, weight, token)
-                            ?? throw new PiranhaCommerceValidationException(nameof(CheckoutInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
-                    }
 
                     // 2a. The promo code, if the basket holds one: checked again NOW, and one use spent with a single conditional
                     // update, so a limited code cannot be over-used by simultaneous orders. A code that fails stops the order (409)
@@ -239,6 +246,20 @@ internal sealed partial class OrderService(
                             .ExecuteUpdateAsync(s => s.SetProperty(p => p.Redeemed, p => p.Redeemed + 1), token);
                         if (used == 0) throw new PiranhaCommerceConflictException("That promotion code has been used up. Remove it to continue.");
                         discount = PromotionRules.Discount(promo!, subtotal - plan.Total);
+                    }
+
+                    // 2c. Shipping, priced on the goods after discounts. The provider reads its own tables here; anything it had to
+                    // ask a carrier was asked before the transaction (see shippingPrepared).
+                    decimal? shippingPrice = null;
+                    if (method is not null)
+                    {
+                        var provider = ShippingProviders.Find(shippingProviders, method.Provider);
+                        if (provider is null || shippingPrepared is ShippingProviders.Failed || shippingPreparedFor != method.Id)
+                            throw new PiranhaCommerceValidationException(nameof(CheckoutInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
+                        var parcel = await ShippingPricing.ParcelAsync(db, method.Id, country, input.ShippingAddress.PostalCode, lines.Select(l => (l.Id, l.Quantity)).ToList(), currency, token);
+                        var goods = OrderPricing.GoodsAfterDiscount(lines.Select(l => l.Price * l.Quantity).ToList(), discount, plan.LineDiscounts);
+                        shippingPrice = await provider.PriceAsync(new ShippingRateRequest(parcel, goods, shippingPrepared), token)
+                            ?? throw new PiranhaCommerceValidationException(nameof(CheckoutInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
                     }
 
                     var (rules, defaultClass) = await TaxLookup.LoadAsync(db, token);

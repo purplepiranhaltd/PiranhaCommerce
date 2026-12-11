@@ -54,7 +54,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
 
         public async Task<Guid> Shipping(decimal price, decimal? freeOver = null)
         {
-            var m = await Read<ShippingMethodDto>(await Staff.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Post " + Tag(), Price = price, FreeOver = freeOver }));
+            var m = await Read<ShippingMethodDto>(await ShippingTest.PostMethodAsync(Staff, new ShippingMethodInput { Name = "Post " + Tag(), FreeOver = freeOver }, price));
             _methods.Add(m.Id);
             return m.Id;
         }

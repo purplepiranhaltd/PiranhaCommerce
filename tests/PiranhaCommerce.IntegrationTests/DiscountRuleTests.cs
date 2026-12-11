@@ -68,7 +68,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
     private async Task<Guid> Shipping(decimal price)
     {
-        var m = await Read<ShippingMethodDto>(await _c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Post " + Tag(), Price = price }));
+        var m = await Read<ShippingMethodDto>(await ShippingTest.PostMethodAsync(_c, new ShippingMethodInput { Name = "Post " + Tag() }, price));
         _methods.Add(m.Id);
         return m.Id;
     }

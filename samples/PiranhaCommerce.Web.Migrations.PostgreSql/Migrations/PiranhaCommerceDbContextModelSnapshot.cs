@@ -17,7 +17,7 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -2858,9 +2858,12 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.Property<int>("Position")
                         .HasColumnType("integer");
 
-                    b.Property<decimal>("Price")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("numeric(18,4)");
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("manual");
 
                     b.Property<DateTimeOffset?>("UpdatedUtc")
                         .HasColumnType("timestamp with time zone");
@@ -2868,41 +2871,6 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("ShippingMethod", "ecom");
-                });
-
-            modelBuilder.Entity("PiranhaCommerce.Ecommerce.ShippingRate", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CountryCode")
-                        .HasMaxLength(2)
-                        .HasColumnType("character varying(2)");
-
-                    b.Property<int?>("MaxWeightGrams")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("MinWeightGrams")
-                        .HasColumnType("integer");
-
-                    b.Property<decimal>("Price")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("numeric(18,4)");
-
-                    b.Property<Guid>("ShippingMethodId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("ZoneId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ZoneId");
-
-                    b.HasIndex("ShippingMethodId", "CountryCode");
-
-                    b.ToTable("ShippingRate", "ecom");
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Ecommerce.ShippingZone", b =>
@@ -3341,6 +3309,57 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.HasKey("ProductId");
 
                     b.ToTable("ProductWarranty", "warranty");
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Shipping.Manual.ManualShippingRate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CountryCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<decimal?>("MaxGoodsValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int?>("MaxWeightGrams")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("MinGoodsValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int>("MinWeightGrams")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("PerKg")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal>("PercentOfGoods")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<Guid>("ShippingMethodId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ZoneId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ZoneId");
+
+                    b.HasIndex("ShippingMethodId", "CountryCode");
+
+                    b.ToTable("ShippingRate", "ecom");
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Webhooks.WebhookDelivery", b =>
@@ -4305,20 +4324,6 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("PiranhaCommerce.Ecommerce.ShippingRate", b =>
-                {
-                    b.HasOne("PiranhaCommerce.Ecommerce.ShippingMethod", null)
-                        .WithMany()
-                        .HasForeignKey("ShippingMethodId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("PiranhaCommerce.Ecommerce.ShippingZone", null)
-                        .WithMany()
-                        .HasForeignKey("ZoneId")
-                        .OnDelete(DeleteBehavior.Restrict);
-                });
-
             modelBuilder.Entity("PiranhaCommerce.Ecommerce.ShippingZoneRegion", b =>
                 {
                     b.HasOne("PiranhaCommerce.Ecommerce.ShippingZone", null)
@@ -4386,6 +4391,20 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .HasForeignKey("PiranhaCommerce.Example.Warranty.ProductWarranty", "ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Shipping.Manual.ManualShippingRate", b =>
+                {
+                    b.HasOne("PiranhaCommerce.Ecommerce.ShippingMethod", null)
+                        .WithMany()
+                        .HasForeignKey("ShippingMethodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PiranhaCommerce.Ecommerce.ShippingZone", null)
+                        .WithMany()
+                        .HasForeignKey("ZoneId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Webhooks.WebhookDelivery", b =>

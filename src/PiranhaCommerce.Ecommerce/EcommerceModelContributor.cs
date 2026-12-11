@@ -243,20 +243,8 @@ internal sealed class EcommerceModelContributor : IModelContributor
         {
             e.ToTable("ShippingMethod", Schema);
             e.Property(m => m.Name).HasMaxLength(100);
-            e.Property(m => m.Price).HasPrecision(18, 4);
+            e.Property(m => m.Provider).HasMaxLength(50).HasDefaultValue("manual");
             e.Property(m => m.FreeOver).HasPrecision(18, 4);
-        });
-
-        b.Entity<ShippingRate>(e =>
-        {
-            e.ToTable("ShippingRate", Schema);
-            e.Property(r => r.CountryCode).HasMaxLength(2);
-            e.Property(r => r.Price).HasPrecision(18, 4);
-            e.HasIndex(r => new { r.ShippingMethodId, r.CountryCode });
-            e.HasIndex(r => r.ZoneId);
-            e.HasOne<ShippingMethod>().WithMany().HasForeignKey(r => r.ShippingMethodId).OnDelete(DeleteBehavior.Cascade);
-            // A zone that rates use cannot be deleted from under them: that would change which methods are offered.
-            e.HasOne<ShippingZone>().WithMany().HasForeignKey(r => r.ZoneId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<ShippingZone>(e =>

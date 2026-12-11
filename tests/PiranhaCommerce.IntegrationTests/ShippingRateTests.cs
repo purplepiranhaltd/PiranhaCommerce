@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
+using PiranhaCommerce.Shipping.Manual;
 
 namespace PiranhaCommerce.IntegrationTests;
 
@@ -25,15 +26,15 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
     private static async Task<ShippingMethodDto> NewMethod(HttpClient c, decimal price, decimal? freeOver = null)
     {
-        var r = await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Rate " + Tag(), Price = price, FreeOver = freeOver });
+        var r = await ShippingTest.PostMethodAsync(c, new ShippingMethodInput { Name = "Rate " + Tag(), FreeOver = freeOver }, price);
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return await Read<ShippingMethodDto>(r);
     }
 
-    private static ShippingRateInput Rate(string country, int from, int? to, decimal price) => new() { CountryCode = country, MinWeightGrams = from, MaxWeightGrams = to, Price = price };
+    private static ManualShippingRateInput Rate(string country, int from, int? to, decimal price) => new() { CountryCode = country, MinWeightGrams = from, MaxWeightGrams = to, Price = price };
 
-    private static Task<HttpResponseMessage> SetRates(HttpClient c, Guid methodId, params ShippingRateInput[] rates)
-        => c.PutAsJsonAsync($"/api/v1/shipping-methods/{methodId}/rates", new ShippingRatesInput { Rates = [.. rates] });
+    private static Task<HttpResponseMessage> SetRates(HttpClient c, Guid methodId, params ManualShippingRateInput[] rates)
+        => c.PutAsJsonAsync($"/api/v1/shipping-methods/{methodId}/rates", new ManualShippingRatesInput { Rates = [.. rates] });
 
     /// <summary>A basket of one product of the given unit price, weight (null for none set) and quantity.</summary>
     private static async Task<BasketDto> BasketOf(HttpClient c, decimal price, int? grams, int quantity)
@@ -65,28 +66,82 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
     [Fact]
     public void The_price_lookup_prefers_the_exact_country_then_the_fallback_and_serves_nothing_outside_the_bands()
     {
-        var method = new ShippingMethod { Name = "m", Price = 4m };
-        ShippingRate R(string cc, int min, int? max, decimal price) => new() { ShippingMethodId = method.Id, CountryCode = cc, MinWeightGrams = min, MaxWeightGrams = max, Price = price };
+        static ManualShippingRate R(string cc, int min, int? max, decimal price) => new() { CountryCode = cc, MinWeightGrams = min, MaxWeightGrams = max, Price = price };
 
-        Assert.Equal(4m, ShippingRates.PriceFor(method, [], "GB", 99_999)); // no rates: flat price everywhere
+        Assert.Null(ManualShippingRates.PriceFor([], "GB", 99_999, 10m)); // no rates: not offered anywhere
 
         var rates = new[] { R("GB", 0, 1000, 3m), R("GB", 1000, 5000, 6m), R("*", 0, null, 15m) };
-        Assert.Equal(3m, ShippingRates.PriceFor(method, rates, "GB", 0));
-        Assert.Equal(3m, ShippingRates.PriceFor(method, rates, "gb", 999));
-        Assert.Equal(6m, ShippingRates.PriceFor(method, rates, "GB", 1000)); // the upper limit is exclusive
-        Assert.Null(ShippingRates.PriceFor(method, rates, "GB", 5000));      // GB has its own bands, so the * row does not rescue it
-        Assert.Equal(15m, ShippingRates.PriceFor(method, rates, "FR", 123_456));
-        Assert.Null(ShippingRates.PriceFor(method, [R("GB", 0, null, 3m)], "FR", 1)); // no * row: not served
+        Assert.Equal(3m, ManualShippingRates.PriceFor(rates, "GB", 0, 10m));
+        Assert.Equal(3m, ManualShippingRates.PriceFor(rates, "gb", 999, 10m));
+        Assert.Equal(6m, ManualShippingRates.PriceFor(rates, "GB", 1000, 10m)); // the upper limit is exclusive
+        Assert.Null(ManualShippingRates.PriceFor(rates, "GB", 5000, 10m));      // GB has its own bands, so the * row does not rescue it
+        Assert.Equal(15m, ManualShippingRates.PriceFor(rates, "FR", 123_456, 10m));
+        Assert.Null(ManualShippingRates.PriceFor([R("GB", 0, null, 3m)], "FR", 1, 10m)); // no * row: not served
     }
 
     [Fact]
     public void Overlapping_or_backwards_bands_are_a_problem_but_different_countries_may_share_weights()
     {
-        Assert.Null(ShippingRates.Problem([Rate("GB", 0, 1000, 1m), Rate("GB", 1000, null, 2m), Rate("FR", 0, null, 3m), Rate("*", 0, null, 9m)]));
-        Assert.NotNull(ShippingRates.Problem([Rate("GB", 0, 1000, 1m), Rate("gb", 500, 2000, 2m)]));  // overlap, any letter case
-        Assert.NotNull(ShippingRates.Problem([Rate("GB", 0, null, 1m), Rate("GB", 1000, 2000, 2m)])); // an open band covers everything after it
-        Assert.NotNull(ShippingRates.Problem([Rate("GB", 1000, 1000, 1m)]));                           // ends where it starts
-        Assert.NotNull(ShippingRates.Problem([Rate("GB", 0, 1000, 1m), Rate("GB", 0, 1000, 2m)]));    // the same band twice
+        Assert.Null(ManualShippingRates.Problem([Rate("GB", 0, 1000, 1m), Rate("GB", 1000, null, 2m), Rate("FR", 0, null, 3m), Rate("*", 0, null, 9m)]));
+        Assert.NotNull(ManualShippingRates.Problem([Rate("GB", 0, 1000, 1m), Rate("gb", 500, 2000, 2m)]));  // overlap, any letter case
+        Assert.NotNull(ManualShippingRates.Problem([Rate("GB", 0, null, 1m), Rate("GB", 1000, 2000, 2m)])); // an open band covers everything after it
+        Assert.NotNull(ManualShippingRates.Problem([Rate("GB", 1000, 1000, 1m)]));                           // ends where it starts
+        Assert.NotNull(ManualShippingRates.Problem([Rate("GB", 0, 1000, 1m), Rate("GB", 0, 1000, 2m)]));    // the same band twice
+    }
+
+    [Fact]
+    public void A_row_charges_its_fixed_price_plus_a_share_of_the_basket_plus_each_kg_over_its_start()
+    {
+        var row = new ManualShippingRate { CountryCode = "*", MinWeightGrams = 2000, Price = 3m, PercentOfGoods = 2.5m, PerKg = 1.2m };
+        Assert.Equal(3m + 1m + 0m, ManualShippingRates.Charge(row, 2000, 40m));    // at the band's start: no kg charge
+        Assert.Equal(3m + 1m + 1.8m, ManualShippingRates.Charge(row, 3500, 40m));  // 1.5 kg over
+        Assert.Equal(3.33m, ManualShippingRates.Charge(new ManualShippingRate { Price = 3m, PercentOfGoods = 3m }, 0, 10.99m)); // 3.3297 rounds to the penny
+    }
+
+    [Fact]
+    public void Value_bands_pick_the_row_and_rows_clash_only_when_both_bands_overlap()
+    {
+        static ManualShippingRate R(decimal from, decimal? to, decimal price) => new() { CountryCode = "*", MinGoodsValue = from, MaxGoodsValue = to, Price = price };
+        var rates = new[] { R(0, 20, 4.99m), R(20, 50, 2.99m), R(50, null, 0m) };
+        Assert.Equal(4.99m, ManualShippingRates.PriceFor(rates, "GB", 0, 19.99m));
+        Assert.Equal(2.99m, ManualShippingRates.PriceFor(rates, "GB", 0, 20m)); // the upper limit is exclusive
+        Assert.Equal(0m, ManualShippingRates.PriceFor(rates, "GB", 0, 500m));
+        Assert.Null(ManualShippingRates.PriceFor([R(20, null, 1m)], "GB", 0, 10m)); // under every band: not served
+
+        static ManualShippingRateInput I(int wFrom, int? wTo, decimal vFrom, decimal? vTo) =>
+            new() { CountryCode = "GB", MinWeightGrams = wFrom, MaxWeightGrams = wTo, MinGoodsValue = vFrom, MaxGoodsValue = vTo, Price = 1m };
+        Assert.Null(ManualShippingRates.Problem([I(0, 1000, 0, 50), I(0, 1000, 50, null), I(1000, null, 0, 50)])); // same weights, different values: fine
+        Assert.NotNull(ManualShippingRates.Problem([I(0, 1000, 0, 50), I(500, 2000, 40, null)]));                // both overlap
+        Assert.NotNull(ManualShippingRates.Problem([I(0, null, 50, 50)]));                                       // a value band that ends where it starts
+    }
+
+    [Fact]
+    public async Task Value_bands_use_the_goods_after_discounts_at_quote_and_checkout()
+    {
+        var c = await factory.CreateAuthenticatedApiClientAsync();
+        await ClearAsync(c);
+        try
+        {
+            var method = await NewMethod(c, 0m);
+            Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/shipping-methods/{method.Id}/rates", new ManualShippingRatesInput
+            {
+                Rates = [new() { CountryCode = "*", MaxGoodsValue = 50m, Price = 4m, PercentOfGoods = 10m }, new() { CountryCode = "*", MinGoodsValue = 50m, Price = 1m }],
+            })).StatusCode);
+
+            var basket = await BasketOf(c, 25m, 100, 2); // 50.00 of goods
+            Assert.Equal(1m, await ShippingQuoted(c, basket, method.Id, "GB"));
+
+            // A 10% code takes the goods to 45.00: the lower band, 4.00 + 10% of 45.00.
+            var code = "SHIP" + Tag();
+            Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10m }, Json)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/v1/baskets/{basket.Id}/promo", new CodeInput { Code = code })).StatusCode);
+            Assert.Equal(8.5m, await ShippingQuoted(c, basket, method.Id, "GB"));
+
+            var order = await Read<OrderDto>(await c.PostAsJsonAsync($"/api/v1/baskets/{basket.Id}/checkout", Checkout("GB", method.Id)));
+            Assert.Equal(8.5m, order.ShippingTotal);
+            Assert.Equal(53.5m, order.Total);
+        }
+        finally { await ClearAsync(c); }
     }
 
     [Fact]
@@ -203,19 +258,18 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
         try
         {
             var method = await NewMethod(c, 5m);
-            Assert.Equal(0, (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/shipping-methods"))).Single(m => m.Id == method.Id).RateCount);
+            Assert.Single(await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"))); // the one price everywhere
 
             Assert.Equal(HttpStatusCode.OK, (await SetRates(c, method.Id, Rate("gb", 1000, null, 8m), Rate("GB", 0, 1000, 4m), Rate("*", 0, null, 20m))).StatusCode);
-            var rates = await Read<List<ShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"));
+            var rates = await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"));
             Assert.Equal(new[] { ("*", 0), ("GB", 0), ("GB", 1000) }, rates.Select(r => (r.CountryCode, r.MinWeightGrams))); // upper-cased, in order
-            Assert.Equal(3, (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/shipping-methods"))).Single(m => m.Id == method.Id).RateCount);
 
             // A bad set changes nothing.
             Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(c, method.Id, Rate("GB", 0, 1000, 1m), Rate("GB", 500, 2000, 2m))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(c, method.Id, Rate("GBR", 0, null, 1m))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(c, method.Id, Rate("GB", 0, null, -1m))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(c, method.Id, Rate("GB", -5, null, 1m))).StatusCode);
-            Assert.Equal(3, (await Read<List<ShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"))).Count);
+            Assert.Equal(3, (await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"))).Count);
 
             Assert.Equal(HttpStatusCode.NotFound, (await SetRates(c, Guid.NewGuid(), Rate("GB", 0, null, 1m))).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/shipping-methods/{Guid.NewGuid()}/rates")).StatusCode);
@@ -225,10 +279,10 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
             Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await SetRates(reader, method.Id)).StatusCode);
 
-            // An empty list goes back to the flat price.
+            // With no rates at all, the method is not offered anywhere.
             Assert.Equal(HttpStatusCode.OK, (await SetRates(c, method.Id)).StatusCode);
             var basket = await BasketOf(c, 10m, 99_999, 1);
-            Assert.Equal(5m, await ShippingQuoted(c, basket, method.Id, "FR"));
+            Assert.Equal(HttpStatusCode.BadRequest, (await Quote(c, basket, method.Id, "FR")).StatusCode);
 
             // Deleting the method takes its rates with it.
             await SetRates(c, method.Id, Rate("GB", 0, null, 1m));

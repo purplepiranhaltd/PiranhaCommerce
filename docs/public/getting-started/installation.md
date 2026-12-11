@@ -43,7 +43,8 @@ builder.Services.AddPiranhaCommerceCore()
     .AddPiranhaCommerceApi()
     .AddPiranhaCommerceAdmin()
     .AddPlugin<EcommercePlugin>()
-    .AddPlugin<EcommerceAdminPlugin>();
+    .AddPlugin<EcommerceAdminPlugin>()
+    .AddPlugin<ManualShippingAdminPlugin>(); // from PiranhaCommerce.Shipping.Manual.Admin: shipping priced from your own rates
 ```
 
 A plugin lists the plugins it needs, and they are registered automatically, so naming `EcommercePlugin` brings in the catalogue and customers.

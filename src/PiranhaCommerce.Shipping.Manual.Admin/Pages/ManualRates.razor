@@ -1,0 +1,133 @@
+@page "/admin/orders/shipping/{Id:guid}/rates"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.Access)]
+@inject AdminScopeRunner Scope
+
+<PageTitle>Shipping rates - PiranhaCommerce</PageTitle>
+<p><a href="/admin/orders/shipping">Shipping methods</a></p>
+<h1>Rates for @(_method?.Name ?? "this method")</h1>
+
+@if (_error is not null)
+{
+    <p class="pc-error" role="alert">@_error</p>
+}
+
+@if (_method is null)
+{
+    <p class="pc-muted">@(_loaded ? "That shipping method no longer exists." : "Loading...")</p>
+}
+else
+{
+    <div class="pc-card">
+        <h2 style="margin-top:0">One price everywhere</h2>
+        <p class="pc-muted">The simplest choice. This replaces the rows below with a single one for every country, weight and basket value.</p>
+        <label>Price <InputNumber @bind-Value="_flat" /></label>
+        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button type="button" class="secondary" disabled="@_busy" @onclick="UseFlat">Use this price</button></PiranhaCommerce.Admin.Components.Can>
+    </div>
+
+    <div class="pc-card">
+        <h2 style="margin-top:0">Rates</h2>
+        <p class="pc-muted">
+            Each row is a destination and, optionally, a weight band and a basket value band. A band runs from the first figure up to, but not including, the
+            second; leave the second empty for no limit. The basket value is what the shopper pays for the goods after discounts. The price is the fixed amount,
+            plus the percentage of the basket value, plus the amount per kg for every kilogram over the band's starting weight.
+            A destination is a country (or * for every other country) or a shipping zone; a method uses countries or zones, not both. Rows for a country you list
+            take precedence over the * rows. A parcel that no row covers is not offered this method. With no rows at all, the method is not offered anywhere.
+            The method's "free when the basket reaches" amount still applies. Set a product's weight in its Online store settings.
+        </p>
+        <div style="overflow-x:auto">
+        <table class="pc-table">
+            <thead><tr><th>Country</th><th>or zone</th><th>From (g)</th><th>Up to (g)</th><th>Basket from</th><th>Basket up to</th><th>Price</th><th>+ % of basket</th><th>+ per kg</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
+            <tbody>
+            @foreach (var r in _rates)
+            {
+                <tr>
+                    <td><InputText @bind-Value="r.CountryCode" maxlength="2" style="width:4rem" disabled="@(r.ZoneId is not null)" aria-label="Country" /></td>
+                    <td>
+                        <InputSelect TValue="Guid?" Value="r.ZoneId" ValueChanged="(Guid? z) => ChooseZone(r, z)" ValueExpression="() => r.ZoneId" aria-label="Zone">
+                            <option value="">None (use the country)</option>
+                            @foreach (var z in _zones) { <option value="@z.Id">@z.Name</option> }
+                        </InputSelect>
+                    </td>
+                    <td><InputNumber @bind-Value="r.MinWeightGrams" style="width:6rem" aria-label="From weight in grams" /></td>
+                    <td><InputNumber @bind-Value="r.MaxWeightGrams" style="width:6rem" aria-label="Up to weight in grams" /></td>
+                    <td><InputNumber @bind-Value="r.MinGoodsValue" style="width:6rem" aria-label="Basket from" /></td>
+                    <td><InputNumber @bind-Value="r.MaxGoodsValue" style="width:6rem" aria-label="Basket up to" /></td>
+                    <td><InputNumber @bind-Value="r.Price" style="width:6rem" aria-label="Price" /></td>
+                    <td><InputNumber @bind-Value="r.PercentOfGoods" style="width:5rem" aria-label="Percentage of basket" /></td>
+                    <td><InputNumber @bind-Value="r.PerKg" style="width:5rem" aria-label="Per kg" /></td>
+                    <td class="actions"><PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="remove" Label="Remove" OnClick="() => _rates.Remove(r)" /></PiranhaCommerce.Admin.Components.Can></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+        @if (_rates.Count == 0)
+        {
+            <p class="pc-muted">No rates: this method is not offered until it has some.</p>
+        }
+        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button type="button" class="secondary" @onclick="AddRate">Add a rate</button></PiranhaCommerce.Admin.Components.Can>
+        <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button type="button" disabled="@_busy" @onclick="SaveAsync">Save rates</button></PiranhaCommerce.Admin.Components.Can>
+        @if (_message is not null)
+        {
+            <span class="pc-muted" role="status"> @_message</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ShippingMethodDto? _method;
+    private bool _loaded;
+    private List<ManualShippingRateInput> _rates = [];
+    private IReadOnlyList<ShippingZoneDto> _zones = [];
+    private decimal _flat;
+    private string? _message;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            var id = Id;
+            _method = (await Scope.RunAsync<IShippingService, IReadOnlyList<ShippingMethodDto>>(s => s.ListAsync(false))).FirstOrDefault(m => m.Id == id);
+            _zones = await Scope.RunAsync<IShippingZoneService, IReadOnlyList<ShippingZoneDto>>(s => s.ListAsync());
+            var rates = await Scope.RunAsync<IManualShippingRateService, IReadOnlyList<ManualShippingRateDto>?>(s => s.GetRatesAsync(id));
+            _rates = (rates ?? []).Select(r => new ManualShippingRateInput
+            {
+                CountryCode = r.ZoneId is null ? r.CountryCode : null, ZoneId = r.ZoneId, MinWeightGrams = r.MinWeightGrams, MaxWeightGrams = r.MaxWeightGrams,
+                MinGoodsValue = r.MinGoodsValue, MaxGoodsValue = r.MaxGoodsValue, Price = r.Price, PercentOfGoods = r.PercentOfGoods, PerKg = r.PerKg,
+            }).ToList();
+            if (_method is not null && _method.Provider != "manual")
+                _error = "This method is priced by another shipping provider, so these rates are not used.";
+        }
+        catch (Exception ex) { _error = "Could not load the rates: " + ex.Message; }
+        _loaded = true;
+    }
+
+    private void AddRate() => _rates.Add(_rates.Any(r => r.ZoneId is not null) && _zones.Count > 0 ? new ManualShippingRateInput { ZoneId = _zones[0].Id } : new ManualShippingRateInput { CountryCode = "*" });
+
+    private void ChooseZone(ManualShippingRateInput rate, Guid? zone) { rate.ZoneId = zone; rate.CountryCode = zone is null ? "*" : null; }
+
+    private async Task UseFlat()
+    {
+        _rates = [new ManualShippingRateInput { CountryCode = "*", Price = _flat }];
+        await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null; _message = null;
+        try
+        {
+            var id = Id;
+            var input = new ManualShippingRatesInput { Rates = _rates };
+            var saved = await Scope.RunAsync<IManualShippingRateService, IReadOnlyList<ManualShippingRateDto>?>(s => s.SetRatesAsync(id, input));
+            _message = saved is null ? "That method no longer exists." : "Saved.";
+        }
+        catch (PiranhaCommerceValidationException ex) { _error = string.Join(" ", ex.Errors.SelectMany(e => e.Value)); }
+        catch (Exception ex) { _error = "Could not save the rates: " + ex.Message; }
+        finally { _busy = false; }
+    }
+}

@@ -117,7 +117,17 @@ public interface IShippingZoneService
     Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
 }
 
-internal sealed class ShippingZoneService(PiranhaCommerceDbContext db) : IShippingZoneService
+/// <summary>
+/// Tells the zone pages how many of a provider's rates use each zone (the manual package's rate rows, for one). Register with
+/// <c>services.AddScoped&lt;IShippingZoneUsage, T&gt;()</c>; every one registered is asked and the counts are added up.
+/// A provider that keeps zone ids should also stop a used zone being deleted (a restricting foreign key does that).
+/// </summary>
+public interface IShippingZoneUsage
+{
+    Task<IReadOnlyDictionary<Guid, int>> CountAsync(IReadOnlyCollection<Guid> zoneIds, CancellationToken ct = default);
+}
+
+internal sealed class ShippingZoneService(PiranhaCommerceDbContext db, IEnumerable<IShippingZoneUsage> usage) : IShippingZoneService
 {
     public async Task<IReadOnlyList<ShippingZoneDto>> ListAsync(CancellationToken ct = default)
     {
@@ -166,7 +176,7 @@ internal sealed class ShippingZoneService(PiranhaCommerceDbContext db) : IShippi
     public async Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
     {
         if (!await db.Set<ShippingZone>().AnyAsync(z => z.Id == id, ct)) return false;
-        if (await db.Set<ShippingRate>().AnyAsync(r => r.ZoneId == id, ct))
+        if ((await CountUsesAsync([id], ct)).GetValueOrDefault(id) > 0)
             throw new PiranhaCommerceConflictException("Shipping rates use this zone. Change those rates first.");
         try { return await db.DeleteTrackedAsync<ShippingZone>(z => z.Id == id, ct) > 0; }
         catch (DbUpdateException) { throw new PiranhaCommerceConflictException("Shipping rates use this zone. Change those rates first."); } // a rate was added just now
@@ -214,6 +224,14 @@ internal sealed class ShippingZoneService(PiranhaCommerceDbContext db) : IShippi
         return rows;
     }
 
+    private async Task<Dictionary<Guid, int>> CountUsesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        var total = new Dictionary<Guid, int>();
+        foreach (var u in usage)
+            foreach (var (zone, n) in await u.CountAsync(ids, ct)) total[zone] = total.GetValueOrDefault(zone) + n;
+        return total;
+    }
+
     private static string Describe((string Country, string Prefix) r) =>
         r.Country == ShippingZoneRules.Everywhere ? "Everywhere else" : r.Prefix.Length == 0 ? r.Country : $"{r.Country} {r.Prefix}";
 
@@ -221,8 +239,7 @@ internal sealed class ShippingZoneService(PiranhaCommerceDbContext db) : IShippi
     {
         var ids = zones.Select(z => z.Id).ToList();
         var regions = await db.Set<ShippingZoneRegion>().AsNoTracking().Where(r => ids.Contains(r.ZoneId)).ToListAsync(ct);
-        var counts = (await db.Set<ShippingRate>().AsNoTracking().Where(r => r.ZoneId != null && ids.Contains(r.ZoneId.Value)).GroupBy(r => r.ZoneId!.Value)
-            .Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).ToDictionary(x => x.Key, x => x.N);
+        var counts = await CountUsesAsync(ids, ct);
         return zones.Select(z => new ShippingZoneDto(z.Id, z.Name, z.Position,
             regions.Where(r => r.ZoneId == z.Id).GroupBy(r => r.CountryCode).OrderBy(g => g.Key)
                 .Select(g => new ShippingZoneRegionDto(g.Key, g.Where(r => r.Prefix.Length > 0).Select(r => r.Prefix).Order(StringComparer.Ordinal).ToList())).ToList(),

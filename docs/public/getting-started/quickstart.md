@@ -30,6 +30,7 @@ dotnet add package PiranhaCommerce.Api --prerelease
 dotnet add package PiranhaCommerce.Admin --prerelease
 dotnet add package PiranhaCommerce.Ecommerce --prerelease
 dotnet add package PiranhaCommerce.Ecommerce.Admin --prerelease
+dotnet add package PiranhaCommerce.Shipping.Manual.Admin --prerelease
 dotnet add package Microsoft.EntityFrameworkCore.Design --version "10.0.*"
 ```
 
@@ -61,6 +62,7 @@ using PiranhaCommerce.Data;
 using PiranhaCommerce.Data.SqlServer;
 using PiranhaCommerce.Ecommerce;
 using PiranhaCommerce.Ecommerce.Admin;
+using PiranhaCommerce.Shipping.Manual.Admin;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -72,7 +74,8 @@ builder.Services.AddPiranhaCommerceCore()
     .AddPiranhaCommerceApi()
     .AddPiranhaCommerceAdmin()
     .AddPlugin<EcommercePlugin>()
-    .AddPlugin<EcommerceAdminPlugin>();
+    .AddPlugin<EcommerceAdminPlugin>()
+    .AddPlugin<ManualShippingAdminPlugin>(); // shipping priced from your own rates; a carrier package can replace or join it
 
 var app = builder.Build();
 

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
+using PiranhaCommerce.Shipping.Manual;
 
 namespace PiranhaCommerce.IntegrationTests;
 
@@ -42,15 +43,15 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
     private async Task<ShippingMethodDto> Method(string name = "Express")
     {
-        var m = await Read<ShippingMethodDto>(await _c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = name + " " + Tag(), Price = 99m }));
+        var m = await Read<ShippingMethodDto>(await ShippingTest.PostMethodAsync(_c, new ShippingMethodInput { Name = name + " " + Tag() }, 99m));
         _methods.Add(m.Id);
         return m;
     }
 
-    private static ShippingRateInput ZoneRate(Guid zone, decimal price) => new() { ZoneId = zone, Price = price };
+    private static ManualShippingRateInput ZoneRate(Guid zone, decimal price) => new() { ZoneId = zone, Price = price };
 
-    private Task<HttpResponseMessage> SetRates(Guid method, params ShippingRateInput[] rates) =>
-        _c.PutAsJsonAsync($"/api/v1/shipping-methods/{method}/rates", new ShippingRatesInput { Rates = [.. rates] }, Json);
+    private Task<HttpResponseMessage> SetRates(Guid method, params ManualShippingRateInput[] rates) =>
+        _c.PutAsJsonAsync($"/api/v1/shipping-methods/{method}/rates", new ManualShippingRatesInput { Rates = [.. rates] }, Json);
 
     private async Task<BasketDto> Basket()
     {
@@ -170,24 +171,24 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
     {
         var zone = await Zone("Mainland", Region("GB"));
         var method = await Method();
-        Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id, new ShippingRateInput { Price = 1m })).StatusCode);                                            // neither
-        Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id, new ShippingRateInput { CountryCode = "GB", ZoneId = zone.Id, Price = 1m })).StatusCode);   // both
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id, new ManualShippingRateInput { Price = 1m })).StatusCode);                                            // neither
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id, new ManualShippingRateInput { CountryCode = "GB", ZoneId = zone.Id, Price = 1m })).StatusCode);   // both
         Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id, ZoneRate(Guid.NewGuid(), 1m))).StatusCode);                                                  // no such zone
-        Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id, ZoneRate(zone.Id, 1m), new ShippingRateInput { CountryCode = "FR", Price = 2m })).StatusCode); // mixed
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id, ZoneRate(zone.Id, 1m), new ManualShippingRateInput { CountryCode = "FR", Price = 2m })).StatusCode); // mixed
         Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(method.Id,
-            new ShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 0, MaxWeightGrams = 500, Price = 1m },
-            new ShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 400, Price = 2m })).StatusCode);                                                                   // overlapping bands
+            new ManualShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 0, MaxWeightGrams = 500, Price = 1m },
+            new ManualShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 400, Price = 2m })).StatusCode);                                                                   // overlapping bands
 
         // Weight bands work within a zone, and the rates show the zone's name.
         Assert.True((await SetRates(method.Id,
-            new ShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 0, MaxWeightGrams = 500, Price = 3m },
-            new ShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 500, Price = 6m })).IsSuccessStatusCode);
-        var rates = await Read<List<ShippingRateDto>>(await _c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"));
+            new ManualShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 0, MaxWeightGrams = 500, Price = 3m },
+            new ManualShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 500, Price = 6m })).IsSuccessStatusCode);
+        var rates = await Read<List<ManualShippingRateDto>>(await _c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"));
         Assert.Equal([(zone.Id, zone.Name, 3m), (zone.Id, zone.Name, 6m)], rates.OrderBy(r => r.Price).Select(r => (r.ZoneId, r.ZoneName, r.Price)));
         Assert.All(rates, r => Assert.Equal("", r.CountryCode));
 
         // Rates by country still work as before.
-        Assert.True((await SetRates(method.Id, new ShippingRateInput { CountryCode = "gb", Price = 4m })).IsSuccessStatusCode);
+        Assert.True((await SetRates(method.Id, new ManualShippingRateInput { CountryCode = "gb", Price = 4m })).IsSuccessStatusCode);
     }
 
     [Fact]

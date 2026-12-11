@@ -1,29 +1,59 @@
 ---
 title: Shipping, returns and refunds
 order: 50
-description: Shipping methods, rates by weight, zones and carriers, parcels, returns and refunds.
+description: Shipping methods, manual rates by destination, weight and basket value, carrier plugins, zones, parcels, returns and refunds.
 ---
 
 This guide follows an order out of the door and back: how delivery is priced, how parcels are recorded, and how returns and refunds work. Everything here is in the online store package, with API endpoints and admin pages for each part.
 
 ## Shipping methods
 
-A shipping method (`/shipping-methods`) has a name and a flat price, and can be free once the basket reaches a spend. Once any method is active, checkout must choose one. With none, shipping is free.
+A shipping method (`/shipping-methods`; admin: Orders > Shipping methods) has a name, the **shipping provider** that prices it, and optionally a spend above which it is free. Once any method is active, checkout must choose one. With none, shipping is free.
 
-A method with no rates charges its flat price everywhere. To price by destination and weight, give it rates.
+- **Providers.** A provider is a plugin that answers "what does this method cost for this parcel". `PiranhaCommerce.Shipping.Manual` (below) prices from your own table of rates; a carrier package can ask the carrier. `GET /shipping-providers` lists those installed; give `provider` when creating a method (left out, it is the only one installed, or `manual`). An update without it keeps the method's provider.
+- **What the shop adds on top.** "Free when the basket reaches" and free-shipping discounts apply to whatever the provider charges, so they work with every provider. Both judge the basket on the goods after discounts.
+- **A missing provider.** A method whose provider's package has been removed stays listed (marked as not installed) but is never offered, and checkout refuses it.
+- **Orders keep their own copy** of the method's name and what it charged, so changing or deleting a method never changes an order.
 
-## Rates by destination and weight
+## Manual rates
 
-Rates live at `/shipping-methods/{id}/rates`. In the admin, edit a method on Orders > Shipping; a product's weight is in its Online store settings.
+The `PiranhaCommerce.Shipping.Manual` package (with `PiranhaCommerce.Shipping.Manual.Admin` for its page) prices a method from a table of rates, like nopCommerce's "fixed or by weight and total". Rates live at `/shipping-methods/{id}/rates`. In the admin, choose **Set prices** next to the method; a product's weight is in its Online store settings.
 
-A **rate row** is a country (or `*` for every other country) and a weight band in grams: from the first figure up to, but not including, the second. Leave the second empty for no limit.
+**One price everywhere** is a single row: country `*`, no bands, a price. The admin page has a box for exactly that.
+
+A **rate row** has:
+
+| Part | Meaning |
+|---|---|
+| Destination | A country, `*` for every other country, or a shipping zone (`zoneId`). |
+| Weight band | From the first figure in grams up to, but not including, the second. Empty means no limit. |
+| Basket value band | The same, on what the shopper pays for the goods after discounts, before shipping and tax. |
+| Price | The fixed amount, **plus** `percentOfGoods`% of the basket value, **plus** `perKg` for each kilogram over the weight band's start (part kilograms in proportion). Rounded to the penny. |
+
+How a row is chosen:
 
 - A basket's weight is each product's weight times its quantity. A product with no weight counts as nothing.
-- Rows for the destination country take precedence over the `*` rows.
-- A destination or weight that no row covers is **not served**: the method is refused at quote and checkout, and left out of the list of options.
-- A method's "free when the basket reaches" still applies on top of a rate.
-- Rates are replaced as a whole set (a `PUT`); an empty list goes back to the flat price. Bands for one country may not overlap.
-- A product's weight is part of its listing, so a `PUT` of the listing without it clears it.
+- Rows for the destination country take precedence over the `*` rows. A method uses countries **or** zones, never both.
+- Within those, the row whose weight band and value band both hold the parcel sets the price.
+- A parcel that no row covers is **not served**: the method is refused at quote and checkout, and left out of the list of options. A method with **no rows at all** is not offered anywhere.
+- Two rows for one destination may share a weight band if their value bands differ (and the other way round), but not both overlap.
+- Rates are replaced as a whole set (a `PUT`, at most 200 rows). A product's weight is part of its listing, so a `PUT` of the listing without it clears it.
+- Setting manual rates on a method another provider prices is refused.
+
+### Upgrading from before shipping providers
+
+Fixed prices and rates used to be part of the online store package. If your host was built before then:
+
+- **Register the manual plugin before you add the migration.** Add `.AddPlugin<ManualShippingAdminPlugin>()` (or `ManualShippingPlugin` without the admin page) first.
+  Without it, the migration you generate drops the `ecom.ShippingRate` table and every rate in it.
+- **Copy the fixed prices across.** The generated migration drops `ShippingMethod.Price`. Before that line, add the `INSERT` from the sample host's
+  `ShippingProviders` migration (`samples/PiranhaCommerce.Web/Migrations` for SQL Server, `samples/PiranhaCommerce.Web.Migrations.PostgreSql/Migrations` for PostgreSQL).
+  It gives each method that had no rates one "everywhere" row at its old price. Without it, those methods are no longer offered.
+- **API:** creating a method no longer takes `price`, and the method no longer returns `price` or `rateCount`; set prices with `PUT /shipping-methods/{id}/rates`.
+
+## Your own carrier
+
+A carrier package implements `IShippingRateProvider` and registers it with `services.AddShippingRateProvider<T>()`. The manual package is the worked example; [Writing a shipping provider](../advanced/plugins.md#writing-a-shipping-provider) explains the parts, including how to ask a carrier without holding up checkout.
 
 To see what a basket can use and what each option costs now, call `GET /baskets/{id}/shipping-options?countryCode=GB` (also under `/storefront/baskets`).
 
@@ -50,7 +80,7 @@ A carrier (`/shipping-carriers`; admin: Orders > Shipping carriers) has a name a
 - A free-text carrier name still works.
 - Deleting a carrier leaves parcels already sent as they were.
 
-Not built: rates by basket value or item count, live carrier rates, labels, pick-up in store, delivery dates and dimensional weight.
+Not built: rates by item count, a live carrier package, labels, pick-up in store, delivery dates and dimensional weight.
 
 ## Sending parcels
 

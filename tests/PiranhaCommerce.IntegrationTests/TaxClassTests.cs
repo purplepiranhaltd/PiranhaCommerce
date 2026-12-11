@@ -49,7 +49,7 @@ public class TaxClassTests(PiranhaCommerceFactory factory) : IClassFixture<Piran
 
         public async Task<Guid> NewShipping(decimal price)
         {
-            var m = await Read<ShippingMethodDto>(await Staff.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Post " + Tag(), Price = price }));
+            var m = await Read<ShippingMethodDto>(await ShippingTest.PostMethodAsync(Staff, new ShippingMethodInput { Name = "Post " + Tag() }, price));
             Methods.Add(m.Id);
             return m.Id;
         }

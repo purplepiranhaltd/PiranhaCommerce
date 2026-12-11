@@ -33,3 +33,5 @@ description: What each package does.
 | `PiranhaCommerce.Email.Outbox` | Stores email and sends it in the background with retries, so a failing mail server loses nothing. Optional; add it after your email plugin. |
 | `PiranhaCommerce.Email.Outbox.Admin` | The Failed emails page, with Send again. |
 | `PiranhaCommerce.Payments.Stripe` | Card payments through Stripe Checkout, refunds and disputes. Inert until its keys are set. |
+| `PiranhaCommerce.Shipping.Manual` | Shipping priced from your own table of rates: one price, or by destination, weight and basket value. Without it (or a carrier package), shipping methods cannot be priced. |
+| `PiranhaCommerce.Shipping.Manual.Admin` | The page for setting a method's manual rates. |

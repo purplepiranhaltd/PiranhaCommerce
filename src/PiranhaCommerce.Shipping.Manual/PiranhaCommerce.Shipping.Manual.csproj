@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Manual shipping rates for PiranhaCommerce: a fixed price, or rates by destination, weight and basket value. Also the worked example for writing a carrier plugin.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\PiranhaCommerce.Core\PiranhaCommerce.Core.csproj" />
+    <ProjectReference Include="..\PiranhaCommerce.Data\PiranhaCommerce.Data.csproj" />
+    <ProjectReference Include="..\PiranhaCommerce.Ecommerce\PiranhaCommerce.Ecommerce.csproj" />
+  </ItemGroup>
+</Project>
