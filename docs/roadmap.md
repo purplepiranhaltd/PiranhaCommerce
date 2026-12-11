@@ -39,8 +39,10 @@ engine you build a shop on. Order of work, each marked built or open:
    customer and stock changes, a per-endpoint rate limit, and blocking addresses that resolve to private networks.
 7. **Shipping zones and carriers:** built (zones by country and postcode area, rates by zone, carriers with tracking links). **Shipping providers: built**: a plug-in point
    (`IShippingRateProvider`, with a `PrepareAsync` step outside the checkout transaction for carriers), and the manual rates moved into their own package
-   (`PiranhaCommerce.Shipping.Manual`), now by destination, weight and basket value, with a fixed amount, a percentage of the basket and a charge per kg. Rates by item count,
-   labels, pick-up in store and delivery dates: open.
+   (`PiranhaCommerce.Shipping.Manual`), now by destination, weight and basket value, with a fixed amount, a percentage of the basket and a charge per kg.
+   **Shipping method rules: built**: several methods and carriers at once, each method offered only to chosen countries or zones, by parcel weight, by basket
+   value, to a customer group, and not with chosen products or categories; methods sharing an option group show as the cheapest; carriers asked in parallel
+   with a time limit. Limiting a method by the sending location (click and collect), rates by item count, labels, pick-up in store and delivery dates: open.
    **Later: the real carriers.** Live rates and labels for the carriers the shop actually uses (Royal Mail, DPD, Evri, Parcelforce, ShipStation and so on): needs the owner's carrier accounts and
    a choice of which first. Never call a carrier from inside the checkout transaction; fetch rates before it and keep the chosen price on the quote.
 8. **Multi-currency and translations:** open, heaviest design work (see the Translations section).
@@ -146,8 +148,8 @@ should need no migrations per language. Questions to settle first:
 
 ## Customer groups and negative stock: what is left
 
-- Customer groups: built (named sets of customers, promotions limited to a group, group prices). Not built: price lists, automatic membership rules,
-  and group-limited shipping or payment methods.
+- Customer groups: built (named sets of customers, promotions limited to a group, group prices). Group-limited shipping methods are built. Not built: price lists,
+  automatic membership rules, and group-limited payment methods.
 - Alerts and recount tasks for negative stock (the report and per-movement balances exist).
 
 ## Security hardening
@@ -212,6 +214,7 @@ Where the rest stands:
   Stripe is built (`PiranhaCommerce.Payments.Stripe`). Unreconciled payments are listed in the admin (retry or resolve with a note).
   An email alert goes to `AlertEmail` when something lands on that list. Disputes and failed refunds are recorded and alerted. Dispute evidence files are built. Not built: a shopper-facing "payment pending" state, and payment on delayed methods that confirm days later.
 - Shipping: methods priced by a replaceable provider; the manual one charges one price, or by destination, weight and basket value (optionally free above a spend).
+  Rules on each method (destination, weight, value, customer group, excluded goods) decide when it is offered, whatever the provider.
   Zones (countries or postcode areas) and carriers with tracking links are built. Not built: rates by item count, dimensional weight, live rates and labels.
 - Tax: classes and per-country rates are built, prices are entered tax-exclusive; see "Tax: what is left" above.
 - Fulfilment: parcels, tracking, partial shipment, returns (with a restock choice per line) and refunds through the provider are built. Not built:

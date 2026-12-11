@@ -10,7 +10,12 @@ namespace PiranhaCommerce.Ecommerce;
 /// of what the provider charges, so a provider only answers "what would this method cost for this parcel".
 /// </summary>
 /// <remarks>
-/// <para>Providers are scoped: they may take the database context and other scoped services.</para>
+/// <para>
+/// Providers are scoped: they may take the database context and other scoped services. To show the shipping options quickly, the methods'
+/// <see cref="PrepareAsync"/> calls run at the same time, each on a provider made in a scope of its own, and the price is then asked of another
+/// instance. So keep nothing on the instance between the two calls: hand everything <see cref="PriceAsync"/> needs back from Prepare.
+/// Prepare is given a time limit (<c>PiranhaCommerce:Ecommerce:ShippingQuoteTimeoutSeconds</c>, 10 seconds by default); past it the method is left out.
+/// </para>
 /// <para>
 /// <see cref="PriceAsync"/> is called <b>inside the checkout transaction</b>, so it must not call another service over the network:
 /// while it waited, the basket, the stock and the promotion counters would stay locked. A provider that has to ask a carrier does that
@@ -78,19 +83,37 @@ internal static class ShippingProviders
         providers.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Prepare and price in one go, for a quote (no transaction is open). Null when the method does not serve the parcel.</summary>
-    public static async Task<decimal?> QuoteAsync(IShippingRateProvider provider, ShippingParcel parcel, decimal goodsValue, CancellationToken ct)
+    public static async Task<decimal?> QuoteAsync(IShippingRateProvider provider, ShippingParcel parcel, decimal goodsValue, TimeSpan limit, CancellationToken ct)
     {
-        var prepared = await PrepareAsync(provider, parcel, ct);
+        var prepared = await PrepareAsync(provider, parcel, limit, ct);
         if (prepared is Failed) return null;
         return await provider.PriceAsync(new ShippingRateRequest(parcel, goodsValue, prepared), ct);
     }
 
-    /// <summary>The provider's preparation, or <see cref="Failed"/> when it threw (the method is then not available).</summary>
-    public static async Task<object?> PrepareAsync(IShippingRateProvider provider, ShippingParcel parcel, CancellationToken ct)
+    /// <summary>
+    /// The provider's preparation, or <see cref="Failed"/> when it threw or took longer than <paramref name="limit"/> (the method is then
+    /// not available). Only the caller's own cancellation is passed on.
+    /// </summary>
+    public static async Task<object?> PrepareAsync(IShippingRateProvider provider, ShippingParcel parcel, TimeSpan limit, CancellationToken ct)
     {
-        try { return await provider.PrepareAsync(parcel, ct); }
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timer.CancelAfter(limit);
+        try { return await provider.PrepareAsync(parcel, timer.Token).WaitAsync(timer.Token); } // WaitAsync: a provider that ignores the token is not waited for
         catch (Exception) when (!ct.IsCancellationRequested) { return Failed.Instance; }
     }
+
+    /// <summary>
+    /// Prepares several methods at once, so a page of options waits for the slowest carrier rather than all of them in turn. Each runs in a
+    /// scope of its own (providers are scoped and may use the database context, which cannot be shared between calls running together); the
+    /// results are in the order given.
+    /// </summary>
+    public static Task<object?[]> PrepareAllAsync(IServiceScopeFactory scopes, IReadOnlyList<(string Provider, ShippingParcel Parcel)> work, TimeSpan limit, CancellationToken ct) =>
+        Task.WhenAll(work.Select(async w =>
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var provider = Find(scope.ServiceProvider.GetServices<IShippingRateProvider>(), w.Provider);
+            return provider is null ? Failed.Instance : await PrepareAsync(provider, w.Parcel, limit, ct);
+        }));
 
     public sealed class Failed
     {

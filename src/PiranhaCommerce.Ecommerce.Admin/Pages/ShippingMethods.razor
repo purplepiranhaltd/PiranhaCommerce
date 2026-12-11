@@ -1,10 +1,12 @@
 @page "/admin/orders/shipping"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.Access)]
+@using PiranhaCommerce.Catalog
 @inject AdminScopeRunner Scope
 
 <PageTitle>Shipping methods - PiranhaCommerce</PageTitle>
 <h1>Shipping methods</h1>
 <p class="pc-muted">Once any method is active, checkout must choose one. With none, shipping is free. Orders keep their own copy of the name and price. Each method is priced by a shipping provider: manual rates (a fixed price, or by destination, weight and basket value) or a carrier package. After adding a method, set its prices.</p>
+<p class="pc-muted">Several methods can be active at once: the buyer is offered every one whose rules allow the basket and that its provider can price. The rules below apply whatever the provider, and are checked again at checkout.</p>
 
 @if (_error is not null)
 {
@@ -28,6 +30,59 @@
         <label>Free when the basket reaches (optional) <InputNumber @bind-Value="_input.FreeOver" /></label>
         <label>Order in the list <InputNumber @bind-Value="_input.Position" /></label>
         <label><InputCheckbox @bind-Value="_input.Active" /> Active</label>
+
+        <fieldset>
+            <legend>When it is offered (all optional)</legend>
+            <label>Only to these countries (two-letter codes, separated by commas) <InputText @bind-Value="_countries" placeholder="GB, IE" /></label>
+            @if (_zones.Count > 0)
+            {
+                <fieldset>
+                    <legend>Or to these zones</legend>
+                    @foreach (var z in _zones)
+                    {
+                        var id = z.Id;
+                        <label><input type="checkbox" checked="@_input.ZoneIds.Contains(id)" @onchange="e => Toggle(_input.ZoneIds, id, (bool)e.Value!)" /> @z.Name</label>
+                    }
+                </fieldset>
+            }
+            <label>Parcel weighs at least (grams) <InputNumber TValue="int?" @bind-Value="_input.MinWeightGrams" /></label>
+            <label>Parcel weighs at most (grams) <InputNumber TValue="int?" @bind-Value="_input.MaxWeightGrams" /></label>
+            <ValidationMessage For="() => _input.MaxWeightGrams" />
+            <label>Goods cost at least (after discounts) <InputNumber TValue="decimal?" @bind-Value="_input.MinGoodsValue" /></label>
+            <label>Goods cost at most (after discounts) <InputNumber TValue="decimal?" @bind-Value="_input.MaxGoodsValue" /></label>
+            <ValidationMessage For="() => _input.MaxGoodsValue" />
+            <label>Only for a customer group
+                <InputSelect TValue="Guid?" @bind-Value="_input.CustomerGroupId">
+                    <option value="">Anyone</option>
+                    @foreach (var g in _groups) { <option value="@g.Id">@g.Name</option> }
+                </InputSelect>
+            </label>
+            <fieldset>
+                <legend>Not offered when the basket holds goods from these categories (and their sub-categories)</legend>
+                @foreach (var c in _categories)
+                {
+                    var id = c.Id;
+                    <label><input type="checkbox" checked="@_input.ExcludedCategoryIds.Contains(id)" @onchange="e => Toggle(_input.ExcludedCategoryIds, id, (bool)e.Value!)" /> @c.Name</label>
+                }
+                @if (_categories.Count == 0) { <span class="pc-muted">No categories yet.</span> }
+            </fieldset>
+            <fieldset>
+                <legend>Not offered when the basket holds these products</legend>
+                @foreach (var p in _excluded)
+                {
+                    var id = p.Id;
+                    <span class="pc-tag">@p.Name <button type="button" class="secondary" aria-label="Remove @p.Name" @onclick="() => RemoveProduct(id)">x</button></span>
+                }
+                <input type="search" placeholder="Search products to add" aria-label="Search products" @bind="_search" @bind:event="oninput" @bind:after="SearchAsync" />
+                @foreach (var p in _found)
+                {
+                    var found = p;
+                    <div><button type="button" class="secondary" @onclick="() => AddProduct(found)">Add</button> @p.Name <span class="pc-muted">@p.Sku</span></div>
+                }
+            </fieldset>
+            <label>Show as one choice with methods in the same group (only the cheapest is offered) <InputText @bind-Value="_input.OptionGroup" placeholder="for example Standard" /></label>
+        </fieldset>
+
         <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button type="submit" disabled="@_busy">Save</button></PiranhaCommerce.Admin.Components.Can>
         @if (_editing is not null)
         {
@@ -47,7 +102,7 @@ else if (_methods.Count == 0)
 else
 {
     <table class="pc-table">
-        <thead><tr><th>Name</th><th>Priced by</th><th style="text-align:right">Free over</th><th>Active</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>Name</th><th>Priced by</th><th>Offered</th><th style="text-align:right">Free over</th><th>Active</th><th><span class="pc-sr-only">Actions</span></th></tr></thead>
         <tbody>
         @foreach (var m in _methods)
         {
@@ -58,6 +113,7 @@ else
                     else if (m.SettingsPath is { } path) { <a href="@path">@m.ProviderTitle</a> }
                     else { @m.ProviderTitle }
                 </td>
+                <td>@Describe(m)</td>
                 <td style="text-align:right">@(m.FreeOver?.ToString("N2") ?? "-")</td>
                 <td>@(m.Active ? "Yes" : "No")</td>
                 <td class="actions">
@@ -65,7 +121,7 @@ else
                     {
                         <a class="pc-button secondary" href="@prices">Set prices</a>
                     }
-                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => EditAsync(m)" /></PiranhaCommerce.Admin.Components.Can>
+                    <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><RowButton Icon="edit" Label="Edit" OnClick="() => Edit(m)" /></PiranhaCommerce.Admin.Components.Can>
                     @if (_confirmDelete == m.Id)
                     {
                         <PiranhaCommerce.Admin.Components.Can Permission="settings.manage"><button class="danger" @onclick="() => DeleteAsync(m.Id)">Confirm delete</button></PiranhaCommerce.Admin.Components.Can>
@@ -87,6 +143,13 @@ else
     private ShippingMethodInput _input = new();
     private Guid? _editing;
     private IReadOnlyList<ShippingProviderDto> _providers = [];
+    private IReadOnlyList<ShippingZoneDto> _zones = [];
+    private IReadOnlyList<PiranhaCommerce.Customers.CustomerGroupDto> _groups = [];
+    private IReadOnlyList<CategoryDto> _categories = [];
+    private readonly List<DiscountTargetDto> _excluded = [];
+    private IReadOnlyList<ProductDto> _found = [];
+    private string _search = "";
+    private string? _countries;
     private Guid? _confirmDelete;
     private string? _error;
     private bool _busy;
@@ -99,24 +162,74 @@ else
         {
             _methods = await Scope.RunAsync<IShippingService, IReadOnlyList<ShippingMethodDto>>(s => s.ListAsync(false));
             _providers = await Scope.RunAsync<IShippingService, IReadOnlyList<ShippingProviderDto>>(s => Task.FromResult(s.ListProviders()));
+            _zones = await Scope.RunAsync<IShippingZoneService, IReadOnlyList<ShippingZoneDto>>(s => s.ListAsync());
+            _groups = await Scope.RunAsync<PiranhaCommerce.Customers.ICustomerGroupService, IReadOnlyList<PiranhaCommerce.Customers.CustomerGroupDto>>(s => s.ListAsync());
+            _categories = await Scope.RunAsync<ICategoryService, IReadOnlyList<CategoryDto>>(s => s.ListAsync());
             if (_editing is null && string.IsNullOrEmpty(_input.Provider)) _input.Provider = _providers.FirstOrDefault()?.Key;
         }
         catch (Exception ex) { _error = "Could not load shipping methods: " + ex.Message; }
     }
 
-    private void EditAsync(ShippingMethodDto m)
+    /// <summary>The method's rules in a few words, for the table.</summary>
+    private string Describe(ShippingMethodDto m)
     {
-        _editing = m.Id;
-        _input = new ShippingMethodInput { Name = m.Name, FreeOver = m.FreeOver, Active = m.Active, Position = m.Position };
+        var parts = new List<string>();
+        var places = m.Countries.Concat(m.ZoneIds.Select(id => _zones.FirstOrDefault(z => z.Id == id)?.Name ?? "a zone")).ToList();
+        parts.Add(places.Count == 0 ? "Everywhere" : "To " + string.Join(", ", places));
+        if (m.MinWeightGrams is not null || m.MaxWeightGrams is not null) parts.Add($"{m.MinWeightGrams ?? 0:N0} g to {(m.MaxWeightGrams is { } max ? max.ToString("N0") + " g" : "any weight")}");
+        if (m.MinGoodsValue is not null || m.MaxGoodsValue is not null) parts.Add($"goods {m.MinGoodsValue ?? 0:N2} to {(m.MaxGoodsValue is { } max ? max.ToString("N2") : "any value")}");
+        if (m.CustomerGroupId is { } g) parts.Add("group: " + (_groups.FirstOrDefault(x => x.Id == g)?.Name ?? "?"));
+        var not = m.ExcludedCategories.Concat(m.ExcludedProducts).Select(x => x.Name).ToList();
+        if (not.Count > 0) parts.Add("not with " + string.Join(", ", not));
+        if (m.OptionGroup is { } og) parts.Add($"cheapest of \"{og}\"");
+        return string.Join("; ", parts);
     }
 
-    private void Reset() { _editing = null; _input = new() { Provider = _providers.FirstOrDefault()?.Key }; }
+    private static void Toggle(List<Guid> list, Guid id, bool on) { list.Remove(id); if (on) list.Add(id); }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_search)) { _found = []; return; }
+        var term = _search.Trim();
+        var page = await Scope.RunAsync<IProductService, PagedResult<ProductDto>>(s => s.ListAsync(1, 8, term));
+        _found = page.Items.Where(p => _excluded.All(c => c.Id != p.Id)).ToList();
+    }
+
+    private void AddProduct(ProductDto p)
+    {
+        _excluded.Add(new DiscountTargetDto(p.Id, p.Name, p.Sku));
+        _input.ExcludedProductIds = _excluded.Select(c => c.Id).ToList();
+        _found = _found.Where(f => f.Id != p.Id).ToList();
+    }
+
+    private void RemoveProduct(Guid id)
+    {
+        _excluded.RemoveAll(c => c.Id == id);
+        _input.ExcludedProductIds = _excluded.Select(c => c.Id).ToList();
+    }
+
+    private void Edit(ShippingMethodDto m)
+    {
+        _editing = m.Id;
+        // Every rule goes back as it was, so changing one thing never clears the others. The provider is left out: it is kept.
+        _input = m.ToInput();
+        _input.Provider = null;
+        _countries = string.Join(", ", m.Countries);
+        _excluded.Clear(); _excluded.AddRange(m.ExcludedProducts); _found = []; _search = "";
+    }
+
+    private void Reset()
+    {
+        _editing = null; _input = new() { Provider = _providers.FirstOrDefault()?.Key };
+        _countries = null; _excluded.Clear(); _found = []; _search = "";
+    }
 
     private async Task SaveAsync()
     {
         _busy = true; _error = null;
         try
         {
+            _input.Countries = (_countries ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).ToList();
             if (_editing is { } id) await Scope.RunAsync<IShippingService, ShippingMethodDto?>(s => s.UpdateAsync(id, _input));
             else await Scope.RunAsync<IShippingService, ShippingMethodDto>(s => s.CreateAsync(_input));
             Reset();

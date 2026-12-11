@@ -57,6 +57,7 @@ public sealed class ShippingZoneInput
 
 public sealed record ShippingZoneRegionDto(string CountryCode, IReadOnlyList<string> PostcodePrefixes);
 
+/// <param name="RateCount">How many things use the zone: shipping rates (from every provider) and shipping methods limited to it. A zone in use cannot be deleted.</param>
 public sealed record ShippingZoneDto(Guid Id, string Name, int Position, IReadOnlyList<ShippingZoneRegionDto> Regions, int RateCount = 0);
 
 public static class ShippingZoneRules
@@ -177,9 +178,9 @@ internal sealed class ShippingZoneService(PiranhaCommerceDbContext db, IEnumerab
     {
         if (!await db.Set<ShippingZone>().AnyAsync(z => z.Id == id, ct)) return false;
         if ((await CountUsesAsync([id], ct)).GetValueOrDefault(id) > 0)
-            throw new PiranhaCommerceConflictException("Shipping rates use this zone. Change those rates first.");
+            throw new PiranhaCommerceConflictException("Shipping rates or shipping methods use this zone. Change those first.");
         try { return await db.DeleteTrackedAsync<ShippingZone>(z => z.Id == id, ct) > 0; }
-        catch (DbUpdateException) { throw new PiranhaCommerceConflictException("Shipping rates use this zone. Change those rates first."); } // a rate was added just now
+        catch (DbUpdateException) { throw new PiranhaCommerceConflictException("Shipping rates or shipping methods use this zone. Change those first."); } // a rate was added just now
     }
 
     private async Task SaveAsync(CancellationToken ct)

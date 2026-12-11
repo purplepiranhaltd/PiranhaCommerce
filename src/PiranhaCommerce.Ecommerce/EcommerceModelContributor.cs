@@ -245,6 +245,38 @@ internal sealed class EcommerceModelContributor : IModelContributor
             e.Property(m => m.Name).HasMaxLength(100);
             e.Property(m => m.Provider).HasMaxLength(50).HasDefaultValue("manual");
             e.Property(m => m.FreeOver).HasPrecision(18, 4);
+            e.Property(m => m.MinGoodsValue).HasPrecision(18, 4);
+            e.Property(m => m.MaxGoodsValue).HasPrecision(18, 4);
+            e.Property(m => m.OptionGroup).HasMaxLength(50);
+            e.HasOne<PiranhaCommerce.Customers.CustomerGroup>().WithMany().HasForeignKey(m => m.CustomerGroupId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<ShippingMethodCountry>(e =>
+        {
+            e.ToTable("ShippingMethodCountry", Schema);
+            e.HasKey(t => new { t.MethodId, t.CountryCode });
+            e.Property(t => t.CountryCode).HasMaxLength(2);
+            e.HasOne<ShippingMethod>().WithMany().HasForeignKey(t => t.MethodId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ShippingMethodZone>(e =>
+        {
+            e.ToTable("ShippingMethodZone", Schema);
+            e.HasKey(t => new { t.MethodId, t.ZoneId });
+            e.HasOne<ShippingMethod>().WithMany().HasForeignKey(t => t.MethodId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ShippingZone>().WithMany().HasForeignKey(t => t.ZoneId).OnDelete(DeleteBehavior.Restrict); // a zone in use cannot be deleted
+        });
+        b.Entity<ShippingMethodExcludedProduct>(e =>
+        {
+            e.ToTable("ShippingMethodExcludedProduct", Schema);
+            e.HasKey(t => new { t.MethodId, t.ProductId });
+            e.HasOne<ShippingMethod>().WithMany().HasForeignKey(t => t.MethodId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Product>().WithMany().HasForeignKey(t => t.ProductId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ShippingMethodExcludedCategory>(e =>
+        {
+            e.ToTable("ShippingMethodExcludedCategory", Schema);
+            e.HasKey(t => new { t.MethodId, t.CategoryId });
+            e.HasOne<ShippingMethod>().WithMany().HasForeignKey(t => t.MethodId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Category>().WithMany().HasForeignKey(t => t.CategoryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ShippingZone>(e =>

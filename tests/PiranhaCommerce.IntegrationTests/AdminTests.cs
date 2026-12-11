@@ -406,7 +406,10 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("Record payment", html);
         Assert.Contains("Shipping", html);
         Assert.Contains("Tax", html);
-        Assert.Contains("<h1>Shipping methods</h1>", await (await browser.GetAsync("/admin/orders/shipping")).Content.ReadAsStringAsync());
+        var shipping = await (await browser.GetAsync("/admin/orders/shipping")).Content.ReadAsStringAsync();
+        Assert.Contains("<h1>Shipping methods</h1>", shipping);
+        Assert.Contains("When it is offered", shipping); // the rules, with zones, groups and categories loaded
+        Assert.DoesNotContain("Could not load", shipping);
         Assert.Contains("<h1>Back-in-stock requests</h1>", await (await browser.GetAsync("/admin/orders/stock-alerts")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Wishlists</h1>", await (await browser.GetAsync("/admin/orders/wishlists")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Product reviews</h1>", await (await browser.GetAsync("/admin/orders/reviews")).Content.ReadAsStringAsync());

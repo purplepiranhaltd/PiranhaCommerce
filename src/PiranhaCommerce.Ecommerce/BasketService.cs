@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Core.Validation;
@@ -54,7 +56,9 @@ public interface IBasketService
     Task<QuoteDto?> QuoteAsync(Guid basketId, QuoteInput input, CancellationToken ct = default);
 }
 
-internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustomerService customers, IOptions<EcommerceOptions> options, IEnumerable<IShippingRateProvider> shippingProviders) : IBasketService
+internal sealed partial class BasketService(
+    PiranhaCommerceDbContext db, ICustomerService customers, IOptions<EcommerceOptions> options, IEnumerable<IShippingRateProvider> shippingProviders,
+    IServiceScopeFactory scopes, ILogger<BasketService> logger) : IBasketService
 {
     public async Task<BasketDto> CreateAsync(BasketCreateInput input, CancellationToken ct = default)
     {
@@ -219,21 +223,64 @@ internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustom
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(countryCode ?? "", "^[A-Za-z]{2}$"))
             throw new PiranhaCommerceValidationException("CountryCode", "Use a two-letter country code such as GB.");
-        if (await GetAsync(basketId, ct) is null) return null;
+        var basket = await GetAsync(basketId, ct);
+        if (basket is null) return null;
 
-        var options = new List<ShippingOptionDto>();
         var methods = await db.Set<ShippingMethod>().AsNoTracking().Where(m => m.Active).OrderBy(m => m.Position).ThenBy(m => m.Name).ThenBy(m => m.Id).ToListAsync(ct);
-        foreach (var m in methods)
+        if (methods.Count == 0) return [];
+
+        // Everything that does not depend on the method is worked out once: the discounts, the goods after them, and the parcel.
+        var (plan, discount, _) = await DiscountsAsync(basket, ct);
+        var goods = OrderPricing.GoodsAfterDiscount(basket.Lines.Select(l => l.LineTotal).ToList(), discount, plan.LineDiscounts);
+        var parcel = await ShippingPricing.ParcelAsync(db, Guid.Empty, countryCode!, postalCode, basket.Lines.Select(l => (l.ProductId, l.Quantity)).ToList(), basket.Currency, ct);
+
+        // The shop's rules first, so no carrier is asked about a method the shop would not offer anyway.
+        var allowed = await ShippingRules.AllowedAsync(db, methods, RuleContext(basket, countryCode!, postalCode, parcel.WeightGrams, goods), ct);
+        var offered = methods.Where(m => allowed.Contains(m.Id) && ShippingProviders.Find(shippingProviders, m.Provider) is not null).ToList();
+
+        // Carriers are asked together, so the buyer waits for the slowest rather than for all of them in turn.
+        var prepared = await ShippingProviders.PrepareAllAsync(scopes, offered.Select(m => (m.Provider, parcel with { ShippingMethodId = m.Id })).ToList(), QuoteLimit, ct);
+        var priced = new List<(ShippingMethod Method, decimal Price)>();
+        for (var i = 0; i < offered.Count; i++)
         {
-            try
+            if (prepared[i] is ShippingProviders.Failed) continue;
+            var m = offered[i];
+            decimal? price;
+            try { price = await ShippingProviders.Find(shippingProviders, m.Provider)!.PriceAsync(new ShippingRateRequest(parcel with { ShippingMethodId = m.Id }, goods, prepared[i]), ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                var quote = await QuoteAsync(basketId, new QuoteInput { ShippingMethodId = m.Id, CountryCode = countryCode!, PostalCode = postalCode }, ct);
-                if (quote is null) return null;
-                options.Add(new ShippingOptionDto(m.Id, m.Name, quote.ShippingTotal));
+                // One provider failing withdraws only its own method.
+                logger.LogWarning("Shipping provider {Provider} could not price a method ({Reason}); it is left out of the options.", m.Provider, ex.GetType().Name);
+                continue;
             }
-            catch (PiranhaCommerceValidationException) { } // this method does not serve that destination and weight: left out
+            if (price is null) continue; // the provider does not serve this destination and parcel
+            priced.Add((m, plan.FreeShipping ? 0m : OrderPricing.ShippingFor(m, goods, price)));
         }
-        return options;
+        return ShippingRules.CheapestOfEachGroup(priced).Select(p => new ShippingOptionDto(p.Method.Id, p.Method.Name, p.Price)).ToList();
+    }
+
+    private TimeSpan QuoteLimit => TimeSpan.FromSeconds(Math.Clamp(options.Value.ShippingQuoteTimeoutSeconds, 1, 60));
+
+    private static ShippingRuleContext RuleContext(BasketDto basket, string countryCode, string? postalCode, long weightGrams, decimal goods) =>
+        new(countryCode, postalCode, weightGrams, goods, basket.CustomerId, basket.Lines.Select(l => l.ProductId).ToList());
+
+    /// <summary>
+    /// The discounts the basket gets now: the discount rules (automatic ones, and the one whose code was entered) first, then a promo code on what
+    /// is left. A code that cannot be used right now is reported and left out of the price; checkout would refuse it.
+    /// </summary>
+    private async Task<(DiscountPlan Plan, decimal Discount, string? Problem)> DiscountsAsync(BasketDto basket, CancellationToken ct)
+    {
+        var plan = await DiscountEngine.PlanAsync(db, basket.CustomerId, basket.PromotionCode,
+            basket.Lines.Select(l => new EngineLine(l.ProductId, l.Quantity, l.UnitPrice, l.LineTotal)).ToList(), DateTimeOffset.UtcNow, ct);
+        var discount = 0m;
+        var problem = plan.CodeProblem;
+        if (basket.PromotionCode is { } code && !plan.CodeIsDiscount)
+        {
+            var promo = await db.Set<Promotion>().AsNoTracking().FirstOrDefaultAsync(p => p.Code == code, ct);
+            problem = PromotionRules.Problem(promo, basket.Subtotal, DateTimeOffset.UtcNow, await PromotionEligibility.Async(db, promo, basket.CustomerId, ct));
+            if (problem is null) discount = PromotionRules.Discount(promo!, basket.Subtotal - plan.Total);
+        }
+        return (plan, discount, problem);
     }
 
     public async Task<QuoteDto?> QuoteAsync(Guid basketId, QuoteInput input, CancellationToken ct = default)
@@ -248,18 +295,7 @@ internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustom
             method = methods.FirstOrDefault(m => m.Id == input.ShippingMethodId)
                      ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "Choose an available shipping method.");
 
-        // A code that cannot be used right now is reported and left out of the price; checkout would refuse it.
-        // Discount rules (automatic ones, and the one whose code was entered) come first; a promo code then takes what it takes from what is left.
-        var plan = await DiscountEngine.PlanAsync(db, basket.CustomerId,  basket.PromotionCode,
-            basket.Lines.Select(l => new EngineLine(l.ProductId, l.Quantity, l.UnitPrice, l.LineTotal)).ToList(), DateTimeOffset.UtcNow, ct);
-        var discount = 0m;
-        string? problem = plan.CodeProblem;
-        if (basket.PromotionCode is { } code && !plan.CodeIsDiscount)
-        {
-            var promo = await db.Set<Promotion>().AsNoTracking().FirstOrDefaultAsync(p => p.Code == code, ct);
-            problem = PromotionRules.Problem(promo, basket.Subtotal, DateTimeOffset.UtcNow, await PromotionEligibility.Async(db, promo, basket.CustomerId, ct));
-            if (problem is null) discount = PromotionRules.Discount(promo!, basket.Subtotal - plan.Total);
-        }
+        var (plan, discount, problem) = await DiscountsAsync(basket, ct);
 
         // Shipping is priced on the goods after discounts, so it is asked for now: the same figures checkout gives the provider.
         decimal? shippingPrice = null;
@@ -268,7 +304,8 @@ internal sealed partial class BasketService(PiranhaCommerceDbContext db, ICustom
             var provider = ShippingProviders.Find(shippingProviders, method.Provider);
             var parcel = await ShippingPricing.ParcelAsync(db, method.Id, input.CountryCode, input.PostalCode, basket.Lines.Select(l => (l.ProductId, l.Quantity)).ToList(), basket.Currency, ct);
             var goods = OrderPricing.GoodsAfterDiscount(basket.Lines.Select(l => l.LineTotal).ToList(), discount, plan.LineDiscounts);
-            shippingPrice = (provider is null ? null : await ShippingProviders.QuoteAsync(provider, parcel, goods, ct))
+            var allowed = await ShippingRules.AllowsAsync(db, method, RuleContext(basket, input.CountryCode, input.PostalCode, parcel.WeightGrams, goods), ct);
+            shippingPrice = (provider is null || !allowed ? null : await ShippingProviders.QuoteAsync(provider, parcel, goods, QuoteLimit, ct))
                 ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
         }
 

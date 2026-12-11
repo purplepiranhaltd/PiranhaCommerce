@@ -68,6 +68,7 @@ public sealed class EcommercePlugin : IPiranhaCommercePlugin
         services.AddOptions<DisputeFileOptions>().BindConfiguration(DisputeFileOptions.SectionName);
         services.AddScoped<IShippingService, ShippingService>();
         services.AddScoped<IShippingZoneService, ShippingZoneService>();
+        services.AddScoped<IShippingZoneUsage, ShippingMethodZoneUsage>();
         services.AddScoped<IReviewService, ReviewService>();
         services.AddScoped<IReviewPhotoService, ReviewPhotoService>();
         services.AddSingleton<IApiEndpointContributor, ReviewPhotoEndpoints>();

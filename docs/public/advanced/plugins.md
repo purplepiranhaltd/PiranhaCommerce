@@ -74,5 +74,16 @@ for), and whatever it returns arrives in `PriceAsync` as `request.Prepared`. Giv
 not available for that parcel, so a carrier that is down never stops checkout with the other methods. `GoodsValue` is not known in `PrepareAsync`: a carrier that
 charges by value should ask for its rate there and work out the value part in `PriceAsync`.
 
+**Prepare runs alongside other providers.** For the list of shipping options, every method's `PrepareAsync` runs at the same time, each on an instance of
+your provider made in a scope of its own (so each has its own database context), and `PriceAsync` is then called on a different instance. So:
+
+- Keep nothing on the instance between the two calls. Return everything `PriceAsync` needs from `PrepareAsync`.
+- `PrepareAsync` has a time limit (`PiranhaCommerce:Ecommerce:ShippingQuoteTimeoutSeconds`, 10 by default). Pass its cancellation token to your HTTP calls.
+  Past the limit the method is left out, even if your code ignores the token.
+
+**The shop's rules come first.** Destination, weight, basket value, customer group and excluded goods are set on the method by staff and checked before
+your provider is asked (see [When a method is offered](../guides/shipping.md#when-a-method-is-offered)). Your provider only needs rules of its own,
+such as the carrier's own weight limit.
+
 **Zones.** A provider that prices by shipping zone can find a destination's zone with `ShippingZoneRules.ResolveAsync`. If it stores zone ids, register an
 `IShippingZoneUsage` so the zone pages count its uses, and stop a used zone being deleted (a restricting foreign key does that).

@@ -249,6 +249,13 @@ public sealed class EcommerceOptions
     public int AbandonedBasketDays { get; set; } = 60;
 
     /// <summary>
+    /// How long, in seconds, a shipping provider may take to prepare a price (a carrier asked for its rates). A provider that takes longer is
+    /// left out of the shipping options and refused at checkout, rather than holding up the buyer.
+    /// </summary>
+    [Range(1, 60)]
+    public int ShippingQuoteTimeoutSeconds { get; set; } = 10;
+
+    /// <summary>
     /// Whether a shopper who is not signed in may place an order (<c>POST /storefront/guest/baskets/{id}/checkout</c>). When false they can still
     /// build a basket and sign in or register to check out (the basket is merged or claimed). On by default.
     /// </summary>

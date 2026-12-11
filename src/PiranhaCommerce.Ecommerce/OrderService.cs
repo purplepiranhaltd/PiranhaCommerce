@@ -172,7 +172,13 @@ internal sealed partial class OrderService(
             var quantities = await db.Set<BasketLine>().AsNoTracking().Where(l => l.BasketId == basketId).Select(l => new { l.ProductId, l.Quantity }).ToListAsync(ct);
             var parcel = await ShippingPricing.ParcelAsync(db, chosen, input.ShippingAddress!.CountryCode, input.ShippingAddress.PostalCode,
                 quantities.Select(q => (q.ProductId, q.Quantity)).ToList(), currency, ct);
-            shippingPrepared = await ShippingProviders.PrepareAsync(chosenProvider, parcel, ct);
+            // The shop's rules (all but the basket value, which needs the discounts) first, so no carrier is asked about a method it would refuse.
+            var buyerForRules = input.CustomerId ?? await db.Set<Basket>().AsNoTracking().Where(b => b.Id == basketId).Select(b => b.CustomerId).FirstOrDefaultAsync(ct);
+            var ruled = await ShippingRules.AllowsAsync(db, chosenMethod,
+                new ShippingRuleContext(input.ShippingAddress.CountryCode, input.ShippingAddress.PostalCode, parcel.WeightGrams, null, buyerForRules, quantities.Select(q => q.ProductId).ToList()), ct);
+            shippingPrepared = ruled
+                ? await ShippingProviders.PrepareAsync(chosenProvider, parcel, TimeSpan.FromSeconds(Math.Clamp(options.Value.ShippingQuoteTimeoutSeconds, 1, 60)), ct)
+                : ShippingProviders.Failed.Instance;
             shippingPreparedFor = chosen;
         }
 
@@ -258,6 +264,9 @@ internal sealed partial class OrderService(
                             throw new PiranhaCommerceValidationException(nameof(CheckoutInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
                         var parcel = await ShippingPricing.ParcelAsync(db, method.Id, country, input.ShippingAddress.PostalCode, lines.Select(l => (l.Id, l.Quantity)).ToList(), currency, token);
                         var goods = OrderPricing.GoodsAfterDiscount(lines.Select(l => l.Price * l.Quantity).ToList(), discount, plan.LineDiscounts);
+                        // The shop's rules, checked on what is being bought now: a method hidden from the options cannot be chosen through the API either.
+                        if (!await ShippingRules.AllowsAsync(db, method, new ShippingRuleContext(country, input.ShippingAddress.PostalCode, parcel.WeightGrams, goods, buyer, productIdsInBasket), token))
+                            throw new PiranhaCommerceValidationException(nameof(CheckoutInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
                         shippingPrice = await provider.PriceAsync(new ShippingRateRequest(parcel, goods, shippingPrepared), token)
                             ?? throw new PiranhaCommerceValidationException(nameof(CheckoutInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
                     }

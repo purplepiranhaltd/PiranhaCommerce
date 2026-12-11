@@ -1,7 +1,7 @@
 ---
 title: Shipping, returns and refunds
 order: 50
-description: Shipping methods, manual rates by destination, weight and basket value, carrier plugins, zones, parcels, returns and refunds.
+description: Shipping methods and the rules for when each is offered, manual rates by destination, weight and basket value, carrier plugins, zones, parcels, returns and refunds.
 ---
 
 This guide follows an order out of the door and back: how delivery is priced, how parcels are recorded, and how returns and refunds work. Everything here is in the online store package, with API endpoints and admin pages for each part.
@@ -14,6 +14,31 @@ A shipping method (`/shipping-methods`; admin: Orders > Shipping methods) has a 
 - **What the shop adds on top.** "Free when the basket reaches" and free-shipping discounts apply to whatever the provider charges, so they work with every provider. Both judge the basket on the goods after discounts.
 - **A missing provider.** A method whose provider's package has been removed stays listed (marked as not installed) but is never offered, and checkout refuses it.
 - **Orders keep their own copy** of the method's name and what it charged, so changing or deleting a method never changes an order.
+- **Several at once.** Any number of methods can be active, each priced by its own provider. The buyer is offered every one whose rules (below) allow
+  the basket and whose provider can price it, in the methods' list order.
+
+### When a method is offered
+
+Each method can have rules, set on the method itself (admin: **When it is offered** on Orders > Shipping methods). They work the same whatever the provider,
+and are checked before the provider is asked, so a carrier is never called about a method the shop would not offer. Every rule is optional.
+
+| Rule | Field | Offered only when |
+|---|---|---|
+| Destination | `countries`, `zoneIds` | The address is in one of the countries (two letters) or zones. Both empty: everywhere the provider prices. |
+| Weight | `minWeightGrams`, `maxWeightGrams` | The parcel weighs at least / no more than this (each product's weight times its quantity). |
+| Basket value | `minGoodsValue`, `maxGoodsValue` | The goods after discounts cost at least / no more than this, the figure "free over" uses. |
+| Customer group | `customerGroupId` | The buyer is signed in and a member of the group. |
+| Goods it cannot carry | `excludedProductIds`, `excludedCategoryIds` | The basket holds none of these products, and nothing in these categories or their sub-categories. |
+| One choice | `optionGroup` | Of the methods with the same group name (any letter case), only the cheapest is shown in the shipping options. |
+
+- **Enforced, not only hidden.** The quote and checkout refuse a method its rules exclude, so it cannot be chosen through the API either. The one
+  exception is `optionGroup`: it only tidies the list of options, so a buyer who chooses a dearer method of the group through the API pays for it.
+- **Zones drawn by postcode** only match once the buyer has given a postcode. A method limited to such a zone is not offered until then.
+- **Saving replaces the whole method.** A `PUT /shipping-methods/{id}` without a rule clears it (only `provider` is kept when left out). Send back what
+  `GET /shipping-methods` returned, changed where you mean it.
+- A zone or customer group that a method is limited to cannot be deleted. Deleting a product or category removes it from the methods' exclusions.
+- Not built: limiting a method by the location an order is sent from (for click and collect). The location is chosen when the order is placed, after
+  shipping has been priced, so it is not known when the options are shown.
 
 ## Manual rates
 
@@ -56,6 +81,9 @@ Fixed prices and rates used to be part of the online store package. If your host
 A carrier package implements `IShippingRateProvider` and registers it with `services.AddShippingRateProvider<T>()`. The manual package is the worked example; [Writing a shipping provider](../advanced/plugins.md#writing-a-shipping-provider) explains the parts, including how to ask a carrier without holding up checkout.
 
 To see what a basket can use and what each option costs now, call `GET /baskets/{id}/shipping-options?countryCode=GB` (also under `/storefront/baskets`).
+The providers are asked **at the same time**, so the list takes as long as the slowest carrier rather than all of them added together. A provider that takes
+longer than `PiranhaCommerce:Ecommerce:ShippingQuoteTimeoutSeconds` (10 by default) is left out of the list, and refused at checkout, rather than holding
+up the buyer.
 
 ## Shipping zones and carriers
 
@@ -68,7 +96,7 @@ A zone (`/shipping-zones`; admin: Orders > Shipping zones) groups countries, or 
 - Postcodes are compared in upper case without spaces. A start of letters only matches when a digit follows, so `B` means B1 to B99 and not BA, BB or BT. Write `BT` for Northern Ireland.
 - A rate row gives a `zoneId` instead of a `countryCode`. A method uses countries **or** zones, never both.
 - A method priced by zone serves only the zones it has rows for. It never falls back to a neighbouring zone's price.
-- A zone that rates use cannot be deleted.
+- A zone that rates or shipping methods use cannot be deleted. The zone list's `rateCount` counts both.
 
 Pass the delivery `postalCode` to a quote (`QuoteInput`) and to `shipping-options` (the `postalCode` query value). Checkout uses the shipping address's postcode. With no postcode, the country as a whole is used.
 

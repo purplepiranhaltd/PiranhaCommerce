@@ -155,7 +155,7 @@ internal sealed class CustomerGroupService(PiranhaCommerceDbContext db) : ICusto
         {
             db.ChangeTracker.Clear();
             if (!await db.Set<CustomerGroup>().AnyAsync(g => g.Id == id, ct)) return false; // deleted by someone else meanwhile
-            throw new PiranhaCommerceConflictException("Something still uses this group (a promotion limited to it). Remove that first.");
+            throw new PiranhaCommerceConflictException("Something still uses this group (a promotion, discount or shipping method limited to it). Remove that first.");
         }
     }
 

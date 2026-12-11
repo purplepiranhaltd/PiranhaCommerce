@@ -50,22 +50,7 @@ internal static class DiscountEngine
 
         // A rule's category covers its sub-categories, so each product carries its categories and all their ancestors.
         var productIds = lines.Select(l => l.ProductId).Distinct().ToList();
-        var coverage = new Dictionary<Guid, HashSet<Guid>>();
-        if (categoryLinks.Count > 0)
-        {
-            var parents = await db.Set<Category>().AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.ParentId, ct);
-            var links = await db.Set<ProductCategory>().AsNoTracking().Where(pc => productIds.Contains(pc.ProductId)).ToListAsync(ct);
-            foreach (var byProduct in links.GroupBy(x => x.ProductId))
-            {
-                var all = new HashSet<Guid>();
-                foreach (var link in byProduct)
-                {
-                    Guid? c = link.CategoryId;
-                    while (c is { } id && all.Add(id)) c = parents.GetValueOrDefault(id);
-                }
-                coverage[byProduct.Key] = all;
-            }
-        }
+        var coverage = categoryLinks.Count > 0 ? await CategoryCoverage.ForProductsAsync(db, productIds, ct) : new Dictionary<Guid, HashSet<Guid>>();
 
         var groups = customerId is { } cust ? (await db.Set<CustomerGroupMember>().AsNoTracking().Where(m => m.CustomerId == cust).Select(m => m.GroupId).ToListAsync(ct)).ToHashSet() : [];
         var limited = candidates.Where(r => r.MaxPerCustomer != null).Select(r => r.Id).ToList();
