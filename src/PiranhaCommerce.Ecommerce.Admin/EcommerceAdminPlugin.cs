@@ -35,7 +35,7 @@ internal sealed class EcommerceAdminMenu : IAdminMenuContributor
         new("orders.list", "All orders", "/admin/orders", Order: 16, ParentKey: "orders", BadgeKey: "awaiting-allocation", RequiredPermission: Permissions.OrdersView),
         new("reports.orders", "Orders", "/admin/orders/reports", Order: 30, ParentKey: "reports", RequiredPermission: Permissions.ReportsView),
         new("configuration", "Configuration", Icon: "cog", Order: 80),
-        new("configuration.shipping", "Shipping methods", "/admin/configuration/shipping", Order: 81, ParentKey: "configuration", RequiredPermission: Permissions.Access),
+        new("configuration.shipping", "Shipping methods", "/admin/configuration/shipping-methods", Order: 81, ParentKey: "configuration", RequiredPermission: Permissions.Access),
         new("configuration.shippingzones", "Shipping zones", "/admin/configuration/shipping-zones", Order: 82, ParentKey: "configuration", RequiredPermission: Permissions.Access),
         new("configuration.shippingcarriers", "Shipping carriers", "/admin/configuration/shipping-carriers", Order: 83, ParentKey: "configuration", RequiredPermission: Permissions.Access),
         new("orders.supply", "Online supply", "/admin/orders/supply", Order: 17, ParentKey: "orders", RequiredPermission: Permissions.Access),

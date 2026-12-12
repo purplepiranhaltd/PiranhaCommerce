@@ -67,9 +67,9 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
         baskets.MapPost("/{id:guid}/quote", async (Guid id, QuoteInput input, IBasketService svc, CancellationToken ct) =>
             await svc.QuoteAsync(id, input, ct) is { } q ? Results.Ok(q) : Results.NotFound());
 
-        var shipping = api.MapGroup("/shipping-methods").WithTags("Shipping").RequirePermission(Permissions.Access);
+        var shipping = api.MapGroup("/configuration/shipping-methods").WithTags("Shipping").RequirePermission(Permissions.Access);
 
-        api.MapGet("/shipping-providers", (IShippingService svc) => Results.Ok(svc.ListProviders()))
+        api.MapGet("/configuration/shipping-providers", (IShippingService svc) => Results.Ok(svc.ListProviders()))
             .WithTags("Shipping").RequirePermission(Permissions.Access);
 
         shipping.MapGet("/", async (bool? activeOnly, IShippingService svc, CancellationToken ct) =>
@@ -78,7 +78,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
         shipping.MapPost("/", async (ShippingMethodInput input, IShippingService svc, CancellationToken ct) =>
             {
                 var m = await svc.CreateAsync(input, ct);
-                return Results.Created($"/api/v1/shipping-methods/{m.Id}", m);
+                return Results.Created($"/api/v1/configuration/shipping-methods/{m.Id}", m);
             })
             .RequirePermission(Permissions.SettingsManage);
 

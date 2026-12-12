@@ -47,14 +47,14 @@ public class SampleDataTests(PiranhaCommerceFactory factory) : IClassFixture<Pir
 
         // Delivery: the UK has two methods, other countries one.
         var staff = await factory.CreateAuthenticatedApiClientAsync();
-        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods", Json);
+        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods", Json);
         Assert.Equal(3, methods!.Count);
 
         // Run again: nothing is added twice.
         await seeder.SeedAsync();
         var again = await shop.GetFromJsonAsync<PagedResult<ShopProductSummaryDto>>("/api/v1/storefront/products?pageSize=50", Json);
         Assert.Equal(all.TotalCount, again!.TotalCount);
-        Assert.Equal(3, (await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods", Json))!.Count);
+        Assert.Equal(3, (await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods", Json))!.Count);
     }
 
     [Fact]

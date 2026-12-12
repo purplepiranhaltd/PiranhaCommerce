@@ -83,7 +83,7 @@ public class TaxRule : AuditableEntity
 public sealed class ShippingMethodInput : IValidatableObject
 {
     [Required, StringLength(100, MinimumLength = 1)] public string Name { get; set; } = "";
-    /// <summary>The provider that prices the method (see <c>GET /shipping-providers</c>). Left out: the only one installed, or "manual".</summary>
+    /// <summary>The provider that prices the method (see <c>GET /configuration/shipping-providers</c>). Left out: the only one installed, or "manual".</summary>
     [StringLength(50)] public string? Provider { get; set; }
     [Range(0, 1_000_000_000)] public decimal? FreeOver { get; set; }
     public bool Active { get; set; } = true;

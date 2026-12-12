@@ -11,7 +11,7 @@ internal static class ShippingTest
     /// <summary>Creates the method and gives it one rate for every country, weight and basket value. Returns the create response.</summary>
     public static async Task<HttpResponseMessage> PostMethodAsync(HttpClient c, ShippingMethodInput input, decimal price)
     {
-        var r = await c.PostAsJsonAsync("/api/v1/shipping-methods", input);
+        var r = await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", input);
         if (r.StatusCode != HttpStatusCode.Created) return r;
         var body = await r.Content.ReadAsStringAsync();
         r.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"); // so the caller can read it again

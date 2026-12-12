@@ -203,7 +203,7 @@ try {
         ($o.stage -eq 'Placed') -and ($o.total -eq 5) -and ($o.number -ge 1001) -and ($stock.quantity -eq 3)
     }
     Check 'shipping, tax and payments work (manual shipping package, order totals, payment ledger, tables from host migration)' {
-        $m = Invoke-RestMethod "$base/api/v1/shipping-methods" -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Standard","provider":"manual"}'
+        $m = Invoke-RestMethod "$base/api/v1/configuration/shipping-methods" -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Standard","provider":"manual"}'
         # Priced by the manual shipping package: one rate for everywhere.
         Invoke-RestMethod "$base/api/v1/shipping-manual/methods/$($m.id)/rates" -Method Put -Headers $h -ContentType 'application/json' -Body '{"rates":[{"countryCode":"*","price":4}]}' | Out-Null
         Invoke-RestMethod "$base/api/v1/tax-rules" -Method Post -Headers $h -ContentType 'application/json' -Body '{"countryCode":"GB","name":"VAT","rate":20}' | Out-Null

@@ -69,7 +69,7 @@ public class TaxClassTests(PiranhaCommerceFactory factory) : IClassFixture<Piran
                 await Staff.PutAsJsonAsync($"/api/v1/products/{id}/listing", new ProductListingInput { Published = false });
             foreach (var r in await Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? [])
                 await Staff.DeleteAsync($"/api/v1/tax-rules/{r.Id}");
-            foreach (var id in Methods) await Staff.DeleteAsync($"/api/v1/shipping-methods/{id}");
+            foreach (var id in Methods) await Staff.DeleteAsync($"/api/v1/configuration/shipping-methods/{id}");
             foreach (var id in Classes) await Staff.DeleteAsync($"/api/v1/tax-classes/{id}");
         }
     }

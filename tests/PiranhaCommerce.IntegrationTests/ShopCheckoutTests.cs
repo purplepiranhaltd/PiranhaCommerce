@@ -100,7 +100,7 @@ public partial class ShopCheckoutTests(PiranhaCommerceFactory factory) : IClassF
         Assert.Contains("£3.95", delivery);
 
         var staff = await factory.CreateAuthenticatedApiClientAsync();
-        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods", Json);
+        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods", Json);
         var standard = methods!.Single(m => m.Name.StartsWith("Standard"));
 
         Assert.Equal("/order/confirmed", await Post(browser, "/checkout/delivery", "/checkout/place", ("shippingMethodId", standard.Id.ToString()), ("notes", "Leave with the neighbour")));
@@ -156,7 +156,7 @@ public partial class ShopCheckoutTests(PiranhaCommerceFactory factory) : IClassF
             await sell.ServiceProvider.GetRequiredService<PiranhaCommerce.Catalog.IStockService>()
                 .AdjustAsync(berry.ProductId, new PiranhaCommerce.Catalog.StockAdjustmentInput { Delta = -(berry.Left ?? 18), Reason = "Test" }, "test");
         var staff = await factory.CreateAuthenticatedApiClientAsync();
-        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods", Json);
+        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods", Json);
         var refused = await Post(browser, "/checkout/delivery", "/checkout/place", ("shippingMethodId", methods![0].Id.ToString()));
         Assert.Matches(@"^/(basket|checkout/delivery)\?f=", refused);
         Assert.Contains("class=\"notice error\"", await Get(browser, refused));

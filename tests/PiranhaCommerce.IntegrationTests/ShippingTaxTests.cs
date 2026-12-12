@@ -38,8 +38,8 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
     /// <summary>Removes every shipping method and tax rule, so a test starts from "none configured" and leaves it that way.</summary>
     private static async Task ClearAsync(HttpClient c)
     {
-        foreach (var m in await c.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods") ?? [])
-            await c.DeleteAsync($"/api/v1/shipping-methods/{m.Id}");
+        foreach (var m in await c.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods") ?? [])
+            await c.DeleteAsync($"/api/v1/configuration/shipping-methods/{m.Id}");
         foreach (var t in await c.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? [])
             await c.DeleteAsync($"/api/v1/tax-rules/{t.Id}");
     }
@@ -96,9 +96,9 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
             Assert.Equal(20m, order.TaxRate);
 
             // editing or deleting the settings later never changes the order
-            await c.PutAsJsonAsync($"/api/v1/shipping-methods/{method.Id}", new ShippingMethodInput { Name = "Renamed" });
+            await c.PutAsJsonAsync($"/api/v1/configuration/shipping-methods/{method.Id}", new ShippingMethodInput { Name = "Renamed" });
             await c.PutAsJsonAsync($"/api/v1/tax-rules/{rule.Id}", new TaxRuleInput { CountryCode = "GB", Name = "Changed", Rate = 5m });
-            await c.DeleteAsync($"/api/v1/shipping-methods/{method.Id}");
+            await c.DeleteAsync($"/api/v1/configuration/shipping-methods/{method.Id}");
             var again = await Read<OrderDto>(await c.GetAsync($"/api/v1/orders/{order.Id}"));
             Assert.Equal(41.99m, again.Total);
             Assert.Equal(method.Name, again.ShippingMethodName);
@@ -154,7 +154,7 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
             Assert.Equal(0m, free.ShippingTotal);
             Assert.Equal(50m, free.Total);
 
-            var active = await c.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods?activeOnly=true");
+            var active = await c.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods?activeOnly=true");
             Assert.Single(active!);
         }
         finally { await ClearAsync(c); }
@@ -165,8 +165,8 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
     {
         var (email, password) = await factory.CreateReadOnlyUserAsync();
         var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
-        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/shipping-methods")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/configuration/shipping-methods")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { CountryCode = "GB", Name = "x", Rate = 1 })).StatusCode);
     }
 }

@@ -76,7 +76,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
         {
             foreach (var r in await Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? []) await Staff.DeleteAsync($"/api/v1/tax-rules/{r.Id}");
             foreach (var id in _promotions) await Staff.DeleteAsync($"/api/v1/promotions/codes/{id}");
-            foreach (var id in _methods) await Staff.DeleteAsync($"/api/v1/shipping-methods/{id}");
+            foreach (var id in _methods) await Staff.DeleteAsync($"/api/v1/configuration/shipping-methods/{id}");
             // products keep their class until unpublished/reset by the next test; delete classes best-effort
             foreach (var id in _classes) await Staff.DeleteAsync($"/api/v1/tax-classes/{id}");
         }

@@ -65,7 +65,7 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
     private async Task<(HttpClient C, ShippingMethodDto Method)> CarrierMethodAsync(decimal? freeOver = null)
     {
         var c = await factory.CreateAuthenticatedApiClientAsync();
-        var r = await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Carrier " + Tag(), Provider = "test-carrier", FreeOver = freeOver });
+        var r = await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "Carrier " + Tag(), Provider = "test-carrier", FreeOver = freeOver });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return (c, await Read<ShippingMethodDto>(r));
     }
@@ -94,10 +94,10 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
     {
         factory.Probe.Fail = false;
         var (c, method) = await CarrierMethodAsync();
-        var providers = await Read<List<ShippingProviderDto>>(await c.GetAsync("/api/v1/shipping-providers"));
+        var providers = await Read<List<ShippingProviderDto>>(await c.GetAsync("/api/v1/configuration/shipping-providers"));
         Assert.Contains(providers, p => p.Key == "manual");
         Assert.Contains(providers, p => p.Key == "test-carrier" && p.Title == "Test carrier");
-        Assert.Equal("Test carrier", (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/shipping-methods"))).Single(m => m.Id == method.Id).ProviderTitle);
+        Assert.Equal("Test carrier", (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/configuration/shipping-methods"))).Single(m => m.Id == method.Id).ProviderTitle);
 
         var basket = await BasketOf(c, 10m, 750, 2); // 1.5 kg: 2.00 + 1.50
         Assert.Equal(3.5m, (await Read<QuoteDto>(await Quote(c, basket, method.Id))).ShippingTotal);
@@ -134,7 +134,7 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
     public async Task A_method_names_an_installed_provider_and_one_whose_provider_has_gone_is_never_offered()
     {
         var c = await factory.CreateAuthenticatedApiClientAsync();
-        var unknown = await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Nope", Provider = "no-such-carrier" });
+        var unknown = await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "Nope", Provider = "no-such-carrier" });
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
 
         // Manual rates cannot be set on a method another provider prices.
@@ -147,7 +147,7 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
         using (var scope = factory.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<PiranhaCommerceDbContext>().Set<ShippingMethod>().Where(m => m.Id == gone.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(m => m.Provider, "removed-carrier"));
-        var listed = (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/shipping-methods"))).Single(m => m.Id == gone.Id);
+        var listed = (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/configuration/shipping-methods"))).Single(m => m.Id == gone.Id);
         Assert.Null(listed.ProviderTitle);
         Assert.Equal("removed-carrier", listed.Provider);
 
@@ -156,7 +156,7 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/v1/baskets/{basket.Id}/checkout", Checkout(gone.Id))).StatusCode);
 
         // Editing it without naming a provider keeps the one it has.
-        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/shipping-methods/{carrier.Id}", new ShippingMethodInput { Name = "Renamed " + Tag() })).StatusCode);
-        Assert.Equal("test-carrier", (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/shipping-methods"))).Single(m => m.Id == carrier.Id).Provider);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/configuration/shipping-methods/{carrier.Id}", new ShippingMethodInput { Name = "Renamed " + Tag() })).StatusCode);
+        Assert.Equal("test-carrier", (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/configuration/shipping-methods"))).Single(m => m.Id == carrier.Id).Provider);
     }
 }

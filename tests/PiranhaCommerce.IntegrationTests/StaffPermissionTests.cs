@@ -55,7 +55,7 @@ public class StaffPermissionTests(PiranhaCommerceFactory factory) : IClassFixtur
         Assert.Equal(HttpStatusCode.Forbidden, await Status(client.GetAsync("/api/v1/products")));
         Assert.Equal(HttpStatusCode.Forbidden, await Status(client.GetAsync("/api/v1/orders")));
         Assert.Equal(HttpStatusCode.Forbidden, await Status(client.GetAsync("/api/v1/customers")));
-        Assert.Equal(HttpStatusCode.Forbidden, await Status(client.GetAsync("/api/v1/shipping-zones"))); // even reference data needs some role
+        Assert.Equal(HttpStatusCode.Forbidden, await Status(client.GetAsync("/api/v1/configuration/shipping-zones"))); // even reference data needs some role
     }
 
     [Fact]

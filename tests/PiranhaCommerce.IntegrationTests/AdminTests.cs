@@ -179,7 +179,7 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("href=\"/admin/business/locations\"", Section(dashboard, "business"));
         Assert.Contains("href=\"/admin/inventory/stock-transfers\"", Section(dashboard, "inventory"));
         var configuration = Section(dashboard, "configuration");
-        foreach (var href in new[] { "/admin/configuration/shipping", "/admin/configuration/shipping-zones", "/admin/configuration/shipping-carriers" })
+        foreach (var href in new[] { "/admin/configuration/shipping-methods", "/admin/configuration/shipping-zones", "/admin/configuration/shipping-carriers" })
             Assert.Contains($"href=\"{href}\"", configuration);
         foreach (var gone in new[] { "business/locations", "inventory/stock-transfers" }) Assert.DoesNotContain(gone, Section(dashboard, "catalog"));
         Assert.DoesNotContain("shipping", Section(dashboard, "orders"));
@@ -421,7 +421,7 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("Record payment", html);
         Assert.Contains("Shipping", html);
         Assert.Contains("Tax", html);
-        var shipping = await (await browser.GetAsync("/admin/configuration/shipping")).Content.ReadAsStringAsync();
+        var shipping = await (await browser.GetAsync("/admin/configuration/shipping-methods")).Content.ReadAsStringAsync();
         Assert.Contains("<h1>Shipping methods</h1>", shipping);
         Assert.Contains("When it is offered", shipping); // the rules, with zones, groups and categories loaded
         Assert.DoesNotContain("Could not load", shipping);

@@ -95,7 +95,7 @@ public class ShippingRuleTests(ShippingRuleTests.RuleFactory factory) : IClassFi
 
     private static async Task<ShippingMethodDto> CarrierMethod(HttpClient c, string provider)
     {
-        var r = await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = provider + " " + Tag(), Provider = provider });
+        var r = await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = provider + " " + Tag(), Provider = provider });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return await Read<ShippingMethodDto>(r);
     }
@@ -152,7 +152,7 @@ public class ShippingRuleTests(ShippingRuleTests.RuleFactory factory) : IClassFi
     {
         var c = await factory.CreateAuthenticatedApiClientAsync();
         var prefix = "Z" + Tag()[..4].ToUpperInvariant();
-        var zone = await Read<ShippingZoneDto>(await c.PostAsJsonAsync("/api/v1/shipping-zones",
+        var zone = await Read<ShippingZoneDto>(await c.PostAsJsonAsync("/api/v1/configuration/shipping-zones",
             new ShippingZoneInput { Name = "Rule zone " + Tag(), Regions = [new() { CountryCode = "GB", PostcodePrefixes = [prefix] }] }, Json));
         var irish = await Method(c, new ShippingMethodInput { Countries = ["ie"] });
         var zoned = await Method(c, new ShippingMethodInput { ZoneIds = [zone.Id] });
@@ -165,7 +165,7 @@ public class ShippingRuleTests(ShippingRuleTests.RuleFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.OK, (await Checkout(c, await Basket(c, p), zoned.Id, "GB", prefix + " 1AA")).StatusCode);
 
         // The zone is in use, so it cannot be deleted.
-        var delete = await c.DeleteAsync($"/api/v1/shipping-zones/{zone.Id}");
+        var delete = await c.DeleteAsync($"/api/v1/configuration/shipping-zones/{zone.Id}");
         Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
         Assert.Contains("shipping methods", await delete.Content.ReadAsStringAsync());
     }
@@ -231,7 +231,7 @@ public class ShippingRuleTests(ShippingRuleTests.RuleFactory factory) : IClassFi
         await c.PutAsJsonAsync($"/api/v1/baskets/{withBattery.Id}/lines/{battery.Id}", new BasketLineInput { Quantity = 1 });
         await AssertRefused(c, withBattery, post.Id);
 
-        var listed = (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/shipping-methods"))).Single(m => m.Id == post.Id);
+        var listed = (await Read<List<ShippingMethodDto>>(await c.GetAsync("/api/v1/configuration/shipping-methods"))).Single(m => m.Id == post.Id);
         Assert.Equal([bulky.Id], listed.ExcludedCategories.Select(x => x.Id));
         Assert.Equal(battery.Name, Assert.Single(listed.ExcludedProducts).Name);
     }
@@ -251,7 +251,7 @@ public class ShippingRuleTests(ShippingRuleTests.RuleFactory factory) : IClassFi
 
         var input = m.ToInput();
         input.Active = false;
-        var saved = await Read<ShippingMethodDto>(await c.PutAsJsonAsync($"/api/v1/shipping-methods/{m.Id}", input));
+        var saved = await Read<ShippingMethodDto>(await c.PutAsJsonAsync($"/api/v1/configuration/shipping-methods/{m.Id}", input));
         Assert.False(saved.Active);
         Assert.Equal(m.Countries, saved.Countries);
         Assert.Equal((10, 5000, 1m, 500m, group.Id, "Standard"),
@@ -261,15 +261,15 @@ public class ShippingRuleTests(ShippingRuleTests.RuleFactory factory) : IClassFi
         input = saved.ToInput();
         input.Countries = ["IE", "fr"];
         input.MaxWeightGrams = null;
-        var changed = await Read<ShippingMethodDto>(await c.PutAsJsonAsync($"/api/v1/shipping-methods/{m.Id}", input));
+        var changed = await Read<ShippingMethodDto>(await c.PutAsJsonAsync($"/api/v1/configuration/shipping-methods/{m.Id}", input));
         Assert.Equal(["FR", "IE"], changed.Countries);
         Assert.Null(changed.MaxWeightGrams);
         Assert.Equal(10, changed.MinWeightGrams);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Bad", Countries = ["GBR"] })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Bad", MinWeightGrams = 10, MaxWeightGrams = 5 })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Bad", ZoneIds = [Guid.NewGuid()] })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/shipping-methods", new ShippingMethodInput { Name = "Bad", CustomerGroupId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "Bad", Countries = ["GBR"] })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "Bad", MinWeightGrams = 10, MaxWeightGrams = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "Bad", ZoneIds = [Guid.NewGuid()] })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "Bad", CustomerGroupId = Guid.NewGuid() })).StatusCode);
     }
 
     [Fact]

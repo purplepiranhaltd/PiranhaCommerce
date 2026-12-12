@@ -27,7 +27,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
     public async Task DisposeAsync()
     {
         foreach (var id in _rules) await _c.DeleteAsync($"/api/v1/promotions/discounts/{id}");
-        foreach (var id in _methods) await _c.DeleteAsync($"/api/v1/shipping-methods/{id}");
+        foreach (var id in _methods) await _c.DeleteAsync($"/api/v1/configuration/shipping-methods/{id}");
     }
 
     private async Task<DiscountRuleDto> Rule(Action<DiscountRuleInput> set)

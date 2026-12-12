@@ -90,7 +90,7 @@ public sealed class ShipmentInput : IValidatableObject
     /// </summary>
     public Guid? LocationId { get; set; }
 
-    /// <summary>One of the shop's carriers (<c>/shipping-carriers</c>): its name is used as the carrier, and the tracking link is built from its template and the tracking number unless <see cref="TrackingUrl"/> is given.</summary>
+    /// <summary>One of the shop's carriers (<c>/configuration/shipping-carriers</c>): its name is used as the carrier, and the tracking link is built from its template and the tracking number unless <see cref="TrackingUrl"/> is given.</summary>
     public Guid? CarrierId { get; set; }
 
     [StringLength(100)] public string? Carrier { get; set; }

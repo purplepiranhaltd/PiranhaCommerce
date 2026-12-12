@@ -20,8 +20,8 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
     private static async Task ClearAsync(HttpClient c)
     {
-        foreach (var m in await c.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods") ?? [])
-            await c.DeleteAsync($"/api/v1/shipping-methods/{m.Id}");
+        foreach (var m in await c.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods") ?? [])
+            await c.DeleteAsync($"/api/v1/configuration/shipping-methods/{m.Id}");
     }
 
     private static async Task<ShippingMethodDto> NewMethod(HttpClient c, decimal price, decimal? freeOver = null)
@@ -286,7 +286,7 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
             // Deleting the method takes its rates with it.
             await SetRates(c, method.Id, Rate("GB", 0, null, 1m));
-            Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/v1/shipping-methods/{method.Id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/v1/configuration/shipping-methods/{method.Id}")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates")).StatusCode);
         }
         finally { await ClearAsync(c); }

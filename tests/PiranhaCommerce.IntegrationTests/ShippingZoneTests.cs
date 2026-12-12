@@ -24,15 +24,15 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
     public async Task DisposeAsync()
     {
-        foreach (var id in _methods) await _c.DeleteAsync($"/api/v1/shipping-methods/{id}"); // first: rates hold the zones
-        foreach (var id in _zones) await _c.DeleteAsync($"/api/v1/shipping-zones/{id}");
-        foreach (var id in _carriers) await _c.DeleteAsync($"/api/v1/shipping-carriers/{id}");
+        foreach (var id in _methods) await _c.DeleteAsync($"/api/v1/configuration/shipping-methods/{id}"); // first: rates hold the zones
+        foreach (var id in _zones) await _c.DeleteAsync($"/api/v1/configuration/shipping-zones/{id}");
+        foreach (var id in _carriers) await _c.DeleteAsync($"/api/v1/configuration/shipping-carriers/{id}");
     }
 
     private static ShippingZoneRegionInput Region(string country, params string[] prefixes) => new() { CountryCode = country, PostcodePrefixes = [.. prefixes] };
 
     private async Task<HttpResponseMessage> TryZone(string name, params ShippingZoneRegionInput[] regions) =>
-        await _c.PostAsJsonAsync("/api/v1/shipping-zones", new ShippingZoneInput { Name = name + " " + Tag(), Regions = [.. regions] }, Json);
+        await _c.PostAsJsonAsync("/api/v1/configuration/shipping-zones", new ShippingZoneInput { Name = name + " " + Tag(), Regions = [.. regions] }, Json);
 
     private async Task<ShippingZoneDto> Zone(string name, params ShippingZoneRegionInput[] regions)
     {
@@ -102,31 +102,31 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
         Assert.Equal(HttpStatusCode.BadRequest, (await TryZone("Bad", Region("GBR"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await TryZone("Bad", Region("*", "AB"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await TryZone("Bad", Region("DE", "--"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await _c.PostAsJsonAsync("/api/v1/shipping-zones", new ShippingZoneInput { Name = "" }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _c.PostAsJsonAsync("/api/v1/configuration/shipping-zones", new ShippingZoneInput { Name = "" }, Json)).StatusCode);
 
         // Changing a zone replaces its regions, and frees what it let go.
-        var put = await Read<ShippingZoneDto>(await _c.PutAsJsonAsync($"/api/v1/shipping-zones/{highlands.Id}", new ShippingZoneInput { Name = "Scotland", Regions = [Region("GB", "IV")] }, Json));
+        var put = await Read<ShippingZoneDto>(await _c.PutAsJsonAsync($"/api/v1/configuration/shipping-zones/{highlands.Id}", new ShippingZoneInput { Name = "Scotland", Regions = [Region("GB", "IV")] }, Json));
         Assert.Equal("Scotland", put.Name);
         Assert.Equal(["IV"], Assert.Single(put.Regions).PostcodePrefixes);
         var freed = await Zone("Western Isles", Region("GB", "HS"));
-        Assert.Equal(HttpStatusCode.NotFound, (await _c.PutAsJsonAsync($"/api/v1/shipping-zones/{Guid.NewGuid()}", new ShippingZoneInput { Name = "x" }, Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _c.GetAsync($"/api/v1/shipping-zones/{Guid.NewGuid()}")).StatusCode);
-        Assert.Contains(await Read<List<ShippingZoneDto>>(await _c.GetAsync("/api/v1/shipping-zones")), z => z.Id == freed.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await _c.PutAsJsonAsync($"/api/v1/configuration/shipping-zones/{Guid.NewGuid()}", new ShippingZoneInput { Name = "x" }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _c.GetAsync($"/api/v1/configuration/shipping-zones/{Guid.NewGuid()}")).StatusCode);
+        Assert.Contains(await Read<List<ShippingZoneDto>>(await _c.GetAsync("/api/v1/configuration/shipping-zones")), z => z.Id == freed.Id);
 
         // A zone that rates use cannot be deleted until they are changed.
         var method = await Method();
         Assert.True((await SetRates(method.Id, ZoneRate(mainland.Id, 5m))).IsSuccessStatusCode);
-        Assert.Equal(1, (await Read<ShippingZoneDto>(await _c.GetAsync($"/api/v1/shipping-zones/{mainland.Id}"))).RateCount);
-        Assert.Equal(HttpStatusCode.Conflict, (await _c.DeleteAsync($"/api/v1/shipping-zones/{mainland.Id}")).StatusCode);
+        Assert.Equal(1, (await Read<ShippingZoneDto>(await _c.GetAsync($"/api/v1/configuration/shipping-zones/{mainland.Id}"))).RateCount);
+        Assert.Equal(HttpStatusCode.Conflict, (await _c.DeleteAsync($"/api/v1/configuration/shipping-zones/{mainland.Id}")).StatusCode);
         Assert.True((await SetRates(method.Id)).IsSuccessStatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await _c.DeleteAsync($"/api/v1/shipping-zones/{mainland.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _c.DeleteAsync($"/api/v1/shipping-zones/{mainland.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _c.DeleteAsync($"/api/v1/configuration/shipping-zones/{mainland.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _c.DeleteAsync($"/api/v1/configuration/shipping-zones/{mainland.Id}")).StatusCode);
 
         var (email, password) = await factory.CreateReadOnlyUserAsync();
         var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
-        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/shipping-zones")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/shipping-zones", new ShippingZoneInput { Name = "x", Regions = [Region("NL")] }, Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync($"/api/v1/shipping-zones/{freed.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/configuration/shipping-zones")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/configuration/shipping-zones", new ShippingZoneInput { Name = "x", Regions = [Region("NL")] }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync($"/api/v1/configuration/shipping-zones/{freed.Id}")).StatusCode);
     }
 
     [Fact]
@@ -215,16 +215,16 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
     [Fact]
     public async Task A_carrier_gives_a_shipment_its_name_and_a_tracking_link_unless_a_link_is_given()
     {
-        async Task<HttpStatusCode> Try(string name, string? template) => (await _c.PostAsJsonAsync("/api/v1/shipping-carriers", new ShippingCarrierInput { Name = name, TrackingUrlTemplate = template }, Json)).StatusCode;
+        async Task<HttpStatusCode> Try(string name, string? template) => (await _c.PostAsJsonAsync("/api/v1/configuration/shipping-carriers", new ShippingCarrierInput { Name = name, TrackingUrlTemplate = template }, Json)).StatusCode;
         Assert.Equal(HttpStatusCode.BadRequest, await Try("C", "https://track.example/"));                  // no {tracking}
         Assert.Equal(HttpStatusCode.BadRequest, await Try("C", "ftp://track.example/{tracking}"));
         Assert.Equal(HttpStatusCode.BadRequest, await Try("C", "not a link {tracking}"));
         Assert.Equal(HttpStatusCode.BadRequest, await Try("", null));
 
-        var post = await Read<ShippingCarrierDto>(await _c.PostAsJsonAsync("/api/v1/shipping-carriers",
+        var post = await Read<ShippingCarrierDto>(await _c.PostAsJsonAsync("/api/v1/configuration/shipping-carriers",
             new ShippingCarrierInput { Name = "Post " + Tag(), TrackingUrlTemplate = "https://track.example/find?n={tracking}" }, Json));
         _carriers.Add(post.Id);
-        var off = await Read<ShippingCarrierDto>(await _c.PostAsJsonAsync("/api/v1/shipping-carriers", new ShippingCarrierInput { Name = "Off " + Tag(), Active = false }, Json));
+        var off = await Read<ShippingCarrierDto>(await _c.PostAsJsonAsync("/api/v1/configuration/shipping-carriers", new ShippingCarrierInput { Name = "Off " + Tag(), Active = false }, Json));
         _carriers.Add(off.Id);
 
         async Task<ShipmentDto> Ship(ShipmentInput input)
@@ -259,15 +259,15 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
         Assert.Equal(HttpStatusCode.BadRequest, (await _c.PostAsJsonAsync($"/api/v1/orders/{order2.Id}/shipments", new ShipmentInput { CarrierId = Guid.NewGuid() }, Json)).StatusCode);
 
         // Parcels keep their copies when the carrier is changed or deleted.
-        Assert.True((await _c.PutAsJsonAsync($"/api/v1/shipping-carriers/{post.Id}", new ShippingCarrierInput { Name = "Renamed", TrackingUrlTemplate = "https://new.example/{tracking}" }, Json)).IsSuccessStatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await _c.DeleteAsync($"/api/v1/shipping-carriers/{post.Id}")).StatusCode);
+        Assert.True((await _c.PutAsJsonAsync($"/api/v1/configuration/shipping-carriers/{post.Id}", new ShippingCarrierInput { Name = "Renamed", TrackingUrlTemplate = "https://new.example/{tracking}" }, Json)).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _c.DeleteAsync($"/api/v1/configuration/shipping-carriers/{post.Id}")).StatusCode);
         var kept = await Read<List<ShipmentDto>>(await _c.GetAsync($"/api/v1/orders/{built.OrderId}/shipments"));
         Assert.Equal((post.Name, "https://track.example/find?n=AB%2012%2F34"), (kept.Single().Carrier, kept.Single().TrackingUrl));
-        Assert.Equal(HttpStatusCode.NotFound, (await _c.DeleteAsync($"/api/v1/shipping-carriers/{post.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _c.DeleteAsync($"/api/v1/configuration/shipping-carriers/{post.Id}")).StatusCode);
 
         var (email, password) = await factory.CreateReadOnlyUserAsync();
         var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
-        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/shipping-carriers")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/shipping-carriers", new ShippingCarrierInput { Name = "x" }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/configuration/shipping-carriers")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/configuration/shipping-carriers", new ShippingCarrierInput { Name = "x" }, Json)).StatusCode);
     }
 }

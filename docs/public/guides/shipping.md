@@ -8,9 +8,9 @@ This guide follows an order out of the door and back: how delivery is priced, ho
 
 ## Shipping methods
 
-A shipping method (`/shipping-methods`; admin: Configuration > Shipping methods) has a name, the **shipping provider** that prices it, and optionally a spend above which it is free. Once any method is active, checkout must choose one. With none, shipping is free.
+A shipping method (`/configuration/shipping-methods`; admin: Configuration > Shipping methods) has a name, the **shipping provider** that prices it, and optionally a spend above which it is free. Once any method is active, checkout must choose one. With none, shipping is free.
 
-- **Providers.** A provider is a plugin that answers "what does this method cost for this parcel". `PiranhaCommerce.Shipping.Manual` (below) prices from your own table of rates; a carrier package can ask the carrier. `GET /shipping-providers` lists those installed; give `provider` when creating a method (left out, it is the only one installed, or `manual`). An update without it keeps the method's provider.
+- **Providers.** A provider is a plugin that answers "what does this method cost for this parcel". `PiranhaCommerce.Shipping.Manual` (below) prices from your own table of rates; a carrier package can ask the carrier. `GET /configuration/shipping-providers` lists those installed; give `provider` when creating a method (left out, it is the only one installed, or `manual`). An update without it keeps the method's provider.
 - **What the shop adds on top.** "Free when the basket reaches" and free-shipping discounts apply to whatever the provider charges, so they work with every provider. Both judge the basket on the goods after discounts.
 - **A missing provider.** A method whose provider's package has been removed stays listed (marked as not installed) but is never offered, and checkout refuses it.
 - **Orders keep their own copy** of the method's name and what it charged, so changing or deleting a method never changes an order.
@@ -34,8 +34,8 @@ and are checked before the provider is asked, so a carrier is never called about
 - **Enforced, not only hidden.** The quote and checkout refuse a method its rules exclude, so it cannot be chosen through the API either. The one
   exception is `optionGroup`: it only tidies the list of options, so a buyer who chooses a dearer method of the group through the API pays for it.
 - **Zones drawn by postcode** only match once the buyer has given a postcode. A method limited to such a zone is not offered until then.
-- **Saving replaces the whole method.** A `PUT /shipping-methods/{id}` without a rule clears it (only `provider` is kept when left out). Send back what
-  `GET /shipping-methods` returned, changed where you mean it.
+- **Saving replaces the whole method.** A `PUT /configuration/shipping-methods/{id}` without a rule clears it (only `provider` is kept when left out). Send back what
+  `GET /configuration/shipping-methods` returned, changed where you mean it.
 - A zone or customer group that a method is limited to cannot be deleted. Deleting a product or category removes it from the methods' exclusions.
 - Not built: limiting a method by the location an order is sent from (for click and collect). The location is chosen when the order is placed, after
   shipping has been priced, so it is not known when the options are shown.
@@ -89,7 +89,7 @@ up the buyer.
 
 ### Zones
 
-A zone (`/shipping-zones`; admin: Configuration > Shipping zones) groups countries, or only some postcode areas of a country. For example, `GB` with `IV, HS, KW` for the Highlands, `GB` with `BT` for Northern Ireland, and `*` for everywhere else.
+A zone (`/configuration/shipping-zones`; admin: Configuration > Shipping zones) groups countries, or only some postcode areas of a country. For example, `GB` with `IV, HS, KW` for the Highlands, `GB` with `BT` for Northern Ireland, and `*` for everywhere else.
 
 - A destination is in one zone only: a country and postcode start can be in just one zone.
 - A destination is resolved by the **longest matching postcode start**, then the zone holding its whole country, then the `*` zone.
@@ -102,7 +102,7 @@ Pass the delivery `postalCode` to a quote (`QuoteInput`) and to `shipping-option
 
 ### Carriers
 
-A carrier (`/shipping-carriers`; admin: Configuration > Shipping carriers) has a name and an optional tracking link containing `{tracking}`. Give `carrierId` when recording a shipment, and the carrier's name and a tracking link built from the tracking number are kept on the parcel.
+A carrier (`/configuration/shipping-carriers`; admin: Configuration > Shipping carriers) has a name and an optional tracking link containing `{tracking}`. Give `carrierId` when recording a shipment, and the carrier's name and a tracking link built from the tracking number are kept on the parcel.
 
 - A `trackingUrl` you give wins over the carrier's.
 - A free-text carrier name still works.

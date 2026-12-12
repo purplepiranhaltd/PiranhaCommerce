@@ -98,7 +98,7 @@ public partial class ShopAccountTests(PiranhaCommerceFactory factory) : IClassFi
         Assert.Equal("/checkout/delivery", await Post(other, "/checkout", "/checkout/details",
             ("email", "someone-else@example.com"), ("recipient", "Sam Shopper"), ("line1", "2 Low Road"), ("line2", ""), ("city", "Leeds"), ("region", ""), ("postalCode", "LS1 1AA"), ("countryCode", "GB")));
         var staff = await factory.CreateAuthenticatedApiClientAsync();
-        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/shipping-methods", Json);
+        var methods = await staff.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods", Json);
         Assert.Equal("/order/confirmed", await Post(other, "/checkout/delivery", "/checkout/place", ("shippingMethodId", methods!.First(m => m.Name.StartsWith("Standard")).Id.ToString())));
         Assert.Contains("Thank you", await Get(other, "/order/confirmed"));
 
