@@ -161,6 +161,18 @@ where the key is the package name without `PiranhaCommerce.`, lower case, dots a
 To do: give each plugin an endpoint group already mounted at its key (so it cannot map outside it), make the key part of `PluginInfo` and refuse to start when two plugins share one, and refuse an admin page route outside `/admin/{key}`.
 The core packages are exempt. Moving a plugin onto the group is a breaking change to its routes, so do it with the key rule for the packages we ship (`Shipping.Manual` and the warranty sample already follow it by hand).
 
+## Shipping: to revisit
+
+Shipping is built (see the shipping guide), but we agreed to come back to how it is framed. Points raised on 12 December 2026:
+
+- **Fulfilment methods instead of shipping methods?** A method today means "a way to get the goods to the buyer, priced by a provider". Collecting in a shop, a courier, and a download are all ways to fulfil an order,
+  and a basket may need more than one. Decide whether the thing a buyer chooses should be called a fulfilment method, and what that does to the names in the admin, the API (`/configuration/shipping-methods` and the rest), the plugin
+  interface (`IShippingRateProvider`) and the packages (`Shipping.Manual`).
+- **Digital goods** such as music, video and software. They have no parcel, weight or address, so they need no shipping method and the checkout should not ask for one. Open questions: how a product says it is digital; what the buyer receives
+  and when (a download link on the order, an emailed key, access that expires, a limit on downloads); where the files are kept (the file store plugin point is the likely home) and how they are protected from sharing; what refunds and returns
+  mean for something already delivered; tax (digital goods are taxed by the buyer's country in some places); and an order that mixes digital and physical lines, which would ship in part and deliver in part.
+- Click and collect (the buyer picks the store first, so the location is known) and the other "Not built" shipping items are listed in the shipping guide and belong in the same review.
+
 ## Tax and sign-in as swappable plugins
 
 Requirement as stated: tax and sign-in providers should be built as plugins and be swappable, the way shipping providers and payment providers are.
