@@ -152,6 +152,35 @@ should need no migrations per language. Questions to settle first:
   automatic membership rules, and group-limited payment methods.
 - Alerts and recount tasks for negative stock (the report and per-movement balances exist).
 
+## Plugin addresses: make the host enforce them
+
+The convention is written down (see "Where your endpoints and pages live" in the plugins guide): a plugin's staff API is `/api/v1/{key}/…`, its shopper API `/api/v1/storefront/{key}/…` and its admin pages `/admin/{key}/…`,
+where the key is the package name without `PiranhaCommerce.`, lower case, dots as dashes and no dash inside a word. Nothing checks it yet: an `IApiEndpointContributor` is handed the whole `/api/v1` group and can map any path, so two plugins can clash
+(the clash only shows as an error on that route at run time) and a plugin can sit inside a core path.
+
+To do: give each plugin an endpoint group already mounted at its key (so it cannot map outside it), make the key part of `PluginInfo` and refuse to start when two plugins share one, and refuse an admin page route outside `/admin/{key}`.
+The core packages are exempt. Moving a plugin onto the group is a breaking change to its routes, so do it with the key rule for the packages we ship (`Shipping.Manual` and the warranty sample already follow it by hand).
+
+## Tax and sign-in as swappable plugins
+
+Requirement as stated: tax and sign-in providers should be built as plugins and be swappable, the way shipping providers and payment providers are.
+
+Where things stand (checked 12 December 2026):
+
+- **Tax** is built into Ecommerce: `ITaxService` is an internal `TaxService` that reads the tax classes and per-country rates held in Ecommerce's own tables. A shop
+  cannot replace how tax is worked out, for example with a service such as Avalara or TaxJar, or with rules for a region this engine does not model.
+- **Sign-in** is split. Shopper social sign-in is already its own package (`Customers.SocialSignIn`), and its providers are settings (any OpenID Connect provider),
+  but there is no interface for a different kind of provider. Staff and shopper sign-in with a password, two-factor and API keys are in Core and the Api package, and cannot be replaced.
+
+To do, in the order that follows the shipping provider design (a small interface, one key per provider, settings pages owned by the plugin, a package written to be copied):
+
+1. A tax provider interface that the shop calls to price tax for a basket or order, with the current class and rate tables moved into a built-in "manual tax" package that is
+   the default and the worked example. Decide how a provider that calls an outside service is limited (time, failure: refuse the order or fall back) and how the tax it works out is
+   kept on the order line, so past orders never change.
+2. A sign-in provider interface, so passkeys, SAML or OpenID Connect single sign-on for staff, or an SMS code, can be added as packages. Decide what stays fixed in Core
+   (the account, lockout, rate limiting and two-factor rules), and make sure a provider cannot weaken them.
+3. Admin pages to choose the provider, as for shipping methods, and a docs section each for writing one.
+
 ## Security hardening
 
 - Built: rate limiting on `POST /api/v1/auth/token` and the admin sign-in POST (10 a minute per client address, IPv6 by /64).
