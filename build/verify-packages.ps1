@@ -205,7 +205,7 @@ try {
     Check 'shipping, tax and payments work (manual shipping package, order totals, payment ledger, tables from host migration)' {
         $m = Invoke-RestMethod "$base/api/v1/shipping-methods" -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Standard","provider":"manual"}'
         # Priced by the manual shipping package: one rate for everywhere.
-        Invoke-RestMethod "$base/api/v1/shipping-methods/$($m.id)/rates" -Method Put -Headers $h -ContentType 'application/json' -Body '{"rates":[{"countryCode":"*","price":4}]}' | Out-Null
+        Invoke-RestMethod "$base/api/v1/shipping-manual/methods/$($m.id)/rates" -Method Put -Headers $h -ContentType 'application/json' -Body '{"rates":[{"countryCode":"*","price":4}]}' | Out-Null
         Invoke-RestMethod "$base/api/v1/tax-rules" -Method Post -Headers $h -ContentType 'application/json' -Body '{"countryCode":"GB","name":"VAT","rate":20}' | Out-Null
         Invoke-RestMethod "$base/api/v1/products/$script:productId/stock/adjustments" -Method Post -Headers $h -ContentType 'application/json' -Body '{"delta":5,"reason":"Delivery"}' | Out-Null
         $b = Invoke-RestMethod "$base/api/v1/baskets" -Method Post -Headers $h -ContentType 'application/json' -Body '{}'
@@ -218,7 +218,7 @@ try {
         ($o.total -eq 10.8) -and ($o.taxTotal -eq 1.8) -and ($paid.paymentStatus -eq 'Paid')
     }
     Check 'third-party plugin compiled against the packages works (own schema, host migration)' {
-        (Invoke-RestMethod "$base/api/v1/products/$script:productId/warranty" -Method Put -Headers $h -ContentType 'application/json' -Body '{"months":24,"terms":"x"}').months -eq 24
+        (Invoke-RestMethod "$base/api/v1/example-warranty/products/$script:productId" -Method Put -Headers $h -ContentType 'application/json' -Body '{"months":24,"terms":"x"}').months -eq 24
     }
     Check 'admin sign-in works and shows both plugin packages (incl. cross-package panel)' {
         $handler = [Net.Http.HttpClientHandler]::new(); $handler.UseCookies = $true; $handler.AllowAutoRedirect = $false

@@ -43,6 +43,18 @@ on the product edit page (`IAdminSlotContributor` into `AdminSlots.ProductEditPa
    `[Authorize(Policy = PermissionPolicies.For("..."))]` on admin pages, `RequiredPermission:` on menu entries, and
    `[RequiresPermission("...")]` on the service-interface methods that change data. See [Staff and permissions](../guides/staff.md).
 
+**Where your endpoints and pages live.** Everything a plugin adds to a URL goes under its own **key**: the package name without `PiranhaCommerce.`, in lower case, with each dot replaced by a dash and no dash inside a word. `PiranhaCommerce.Shipping.Manual` is `shipping-manual`; a package called `PiranhaCommerce.Shipping.RoyalMail` would be `shipping-royalmail`, not `shipping-royal-mail`.
+
+| What | Path | Example |
+|---|---|---|
+| Staff and system API | `/api/v1/{key}/…` | `/api/v1/shipping-manual/methods/{id}/rates` |
+| Shopper API (only if the plugin has one) | `/api/v1/storefront/{key}/…` | `/api/v1/storefront/shipping-royalmail/…` |
+| Admin pages | `/admin/{key}/…` | `/admin/shipping-manual/methods/{id}/rates` |
+
+Something that belongs to a core record still goes under your key and names the record in the path, so the warranty sample is `/api/v1/example-warranty/products/{productId}`, not under `/products`.
+The packages that make up the core (Catalog, Ecommerce, Customers and the admin's own pages) keep the paths of the thing they manage, and the admin menu can place your page wherever it fits whatever its address. The `.Admin` package of a plugin shares the plugin's key: it has pages, not an API of its own.
+Today this is a convention that nothing checks; see the roadmap for the check that would make the host refuse a plugin that maps outside its key.
+
 **Where your pages go in the admin menu.** Declare a section of your own, or put an entry in one the admin provides with `ParentKey`: `reports` for reports,
 and `system` for pages about running the system (Plugins, Webhooks and Audit log are there).
 

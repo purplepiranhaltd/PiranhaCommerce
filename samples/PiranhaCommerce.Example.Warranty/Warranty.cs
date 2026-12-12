@@ -77,7 +77,7 @@ internal sealed class WarrantyEndpoints : IApiEndpointContributor
 {
     public void MapEndpoints(IEndpointRouteBuilder api)
     {
-        var g = api.MapGroup("/products/{productId:guid}/warranty").WithTags("Warranty").RequirePermission(Permissions.CatalogView);
+        var g = api.MapGroup("/example-warranty/products/{productId:guid}").WithTags("Warranty").RequirePermission(Permissions.CatalogView);
         g.MapGet("/", async (Guid productId, IWarrantyService svc, CancellationToken ct) =>
             await svc.GetAsync(productId, ct) is { } w ? Results.Ok(w) : Results.NotFound());
         g.MapPut("/", async (Guid productId, WarrantyInput input, IWarrantyService svc, CancellationToken ct) =>

@@ -51,7 +51,7 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
     private static ManualShippingRateInput ZoneRate(Guid zone, decimal price) => new() { ZoneId = zone, Price = price };
 
     private Task<HttpResponseMessage> SetRates(Guid method, params ManualShippingRateInput[] rates) =>
-        _c.PutAsJsonAsync($"/api/v1/shipping-methods/{method}/rates", new ManualShippingRatesInput { Rates = [.. rates] }, Json);
+        _c.PutAsJsonAsync($"/api/v1/shipping-manual/methods/{method}/rates", new ManualShippingRatesInput { Rates = [.. rates] }, Json);
 
     private async Task<BasketDto> Basket()
     {
@@ -183,7 +183,7 @@ public class ShippingZoneTests(PiranhaCommerceFactory factory) : IClassFixture<P
         Assert.True((await SetRates(method.Id,
             new ManualShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 0, MaxWeightGrams = 500, Price = 3m },
             new ManualShippingRateInput { ZoneId = zone.Id, MinWeightGrams = 500, Price = 6m })).IsSuccessStatusCode);
-        var rates = await Read<List<ManualShippingRateDto>>(await _c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"));
+        var rates = await Read<List<ManualShippingRateDto>>(await _c.GetAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates"));
         Assert.Equal([(zone.Id, zone.Name, 3m), (zone.Id, zone.Name, 6m)], rates.OrderBy(r => r.Price).Select(r => (r.ZoneId, r.ZoneName, r.Price)));
         Assert.All(rates, r => Assert.Equal("", r.CountryCode));
 

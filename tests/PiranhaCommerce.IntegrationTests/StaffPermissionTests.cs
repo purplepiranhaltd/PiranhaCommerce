@@ -156,11 +156,11 @@ public class StaffPermissionTests(PiranhaCommerceFactory factory) : IClassFixtur
     public async Task A_plugins_own_permission_guards_its_endpoint_and_the_permission_it_implies_is_included()
     {
         var viewer = await StaffAsync(Permissions.CatalogView);
-        Assert.Equal(HttpStatusCode.Forbidden, await Status(viewer.PutAsJsonAsync($"/api/v1/products/{Nobody}/warranty", new { })));
+        Assert.Equal(HttpStatusCode.Forbidden, await Status(viewer.PutAsJsonAsync($"/api/v1/example-warranty/products/{Nobody}", new { })));
 
         var editor = await StaffAsync("warranty.edit");
-        Assert.NotEqual(HttpStatusCode.Forbidden, await Status(editor.PutAsJsonAsync($"/api/v1/products/{Nobody}/warranty", new { })));
-        Assert.Equal(HttpStatusCode.NotFound, await Status(editor.GetAsync($"/api/v1/products/{Nobody}/warranty"))); // warranty.edit implies catalog.view
+        Assert.NotEqual(HttpStatusCode.Forbidden, await Status(editor.PutAsJsonAsync($"/api/v1/example-warranty/products/{Nobody}", new { })));
+        Assert.Equal(HttpStatusCode.NotFound, await Status(editor.GetAsync($"/api/v1/example-warranty/products/{Nobody}"))); // warranty.edit implies catalog.view
     }
 
     [Fact]

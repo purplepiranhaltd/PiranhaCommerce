@@ -34,7 +34,7 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
     private static ManualShippingRateInput Rate(string country, int from, int? to, decimal price) => new() { CountryCode = country, MinWeightGrams = from, MaxWeightGrams = to, Price = price };
 
     private static Task<HttpResponseMessage> SetRates(HttpClient c, Guid methodId, params ManualShippingRateInput[] rates)
-        => c.PutAsJsonAsync($"/api/v1/shipping-methods/{methodId}/rates", new ManualShippingRatesInput { Rates = [.. rates] });
+        => c.PutAsJsonAsync($"/api/v1/shipping-manual/methods/{methodId}/rates", new ManualShippingRatesInput { Rates = [.. rates] });
 
     /// <summary>A basket of one product of the given unit price, weight (null for none set) and quantity.</summary>
     private static async Task<BasketDto> BasketOf(HttpClient c, decimal price, int? grams, int quantity)
@@ -123,7 +123,7 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
         try
         {
             var method = await NewMethod(c, 0m);
-            Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/shipping-methods/{method.Id}/rates", new ManualShippingRatesInput
+            Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates", new ManualShippingRatesInput
             {
                 Rates = [new() { CountryCode = "*", MaxGoodsValue = 50m, Price = 4m, PercentOfGoods = 10m }, new() { CountryCode = "*", MinGoodsValue = 50m, Price = 1m }],
             })).StatusCode);
@@ -258,10 +258,10 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
         try
         {
             var method = await NewMethod(c, 5m);
-            Assert.Single(await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"))); // the one price everywhere
+            Assert.Single(await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates"))); // the one price everywhere
 
             Assert.Equal(HttpStatusCode.OK, (await SetRates(c, method.Id, Rate("gb", 1000, null, 8m), Rate("GB", 0, 1000, 4m), Rate("*", 0, null, 20m))).StatusCode);
-            var rates = await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"));
+            var rates = await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates"));
             Assert.Equal(new[] { ("*", 0), ("GB", 0), ("GB", 1000) }, rates.Select(r => (r.CountryCode, r.MinWeightGrams))); // upper-cased, in order
 
             // A bad set changes nothing.
@@ -269,14 +269,14 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
             Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(c, method.Id, Rate("GBR", 0, null, 1m))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(c, method.Id, Rate("GB", 0, null, -1m))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await SetRates(c, method.Id, Rate("GB", -5, null, 1m))).StatusCode);
-            Assert.Equal(3, (await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates"))).Count);
+            Assert.Equal(3, (await Read<List<ManualShippingRateDto>>(await c.GetAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates"))).Count);
 
             Assert.Equal(HttpStatusCode.NotFound, (await SetRates(c, Guid.NewGuid(), Rate("GB", 0, null, 1m))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/shipping-methods/{Guid.NewGuid()}/rates")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/shipping-manual/methods/{Guid.NewGuid()}/rates")).StatusCode);
 
             var (email, password) = await factory.CreateReadOnlyUserAsync();
             var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
-            Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await SetRates(reader, method.Id)).StatusCode);
 
             // With no rates at all, the method is not offered anywhere.
@@ -287,7 +287,7 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
             // Deleting the method takes its rates with it.
             await SetRates(c, method.Id, Rate("GB", 0, null, 1m));
             Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/v1/shipping-methods/{method.Id}")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/shipping-methods/{method.Id}/rates")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates")).StatusCode);
         }
         finally { await ClearAsync(c); }
     }

@@ -158,7 +158,7 @@ internal sealed class ManualShippingRateProvider(PiranhaCommerceDbContext db) : 
 
     public string Key => ProviderKey;
     public string Title => "Manual rates";
-    public string? SettingsPath(Guid shippingMethodId) => $"/admin/configuration/shipping/{shippingMethodId}/rates";
+    public string? SettingsPath(Guid shippingMethodId) => $"/admin/shipping-manual/methods/{shippingMethodId}/rates";
 
     public async Task<decimal?> PriceAsync(ShippingRateRequest request, CancellationToken ct = default)
     {
@@ -245,7 +245,7 @@ internal sealed class ManualShippingEndpoints : IApiEndpointContributor
 {
     public void MapEndpoints(IEndpointRouteBuilder api)
     {
-        var rates = api.MapGroup("/shipping-methods/{id:guid}/rates").WithTags("Shipping").RequirePermission(Permissions.Access);
+        var rates = api.MapGroup("/shipping-manual/methods/{id:guid}/rates").WithTags("Shipping").RequirePermission(Permissions.Access);
         rates.MapGet("/", async (Guid id, IManualShippingRateService svc, CancellationToken ct) =>
             await svc.GetRatesAsync(id, ct) is { } r ? Results.Ok(r) : Results.NotFound());
         rates.MapPut("/", async (Guid id, ManualShippingRatesInput input, IManualShippingRateService svc, CancellationToken ct) =>

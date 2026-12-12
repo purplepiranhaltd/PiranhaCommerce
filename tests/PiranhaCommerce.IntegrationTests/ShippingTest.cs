@@ -16,7 +16,7 @@ internal static class ShippingTest
         var body = await r.Content.ReadAsStringAsync();
         r.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"); // so the caller can read it again
         var m = System.Text.Json.JsonSerializer.Deserialize<ShippingMethodDto>(body, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
-        var set = await c.PutAsJsonAsync($"/api/v1/shipping-methods/{m.Id}/rates", new ManualShippingRatesInput { Rates = [new() { CountryCode = "*", Price = price }] });
+        var set = await c.PutAsJsonAsync($"/api/v1/shipping-manual/methods/{m.Id}/rates", new ManualShippingRatesInput { Rates = [new() { CountryCode = "*", Price = price }] });
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         return r;
     }

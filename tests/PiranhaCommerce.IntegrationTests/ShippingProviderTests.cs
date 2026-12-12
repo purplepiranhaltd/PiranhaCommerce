@@ -139,7 +139,7 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
 
         // Manual rates cannot be set on a method another provider prices.
         var (_, carrier) = await CarrierMethodAsync();
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/v1/shipping-methods/{carrier.Id}/rates",
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/v1/shipping-manual/methods/{carrier.Id}/rates",
             new ManualShippingRatesInput { Rates = [new() { CountryCode = "*", Price = 1m }] })).StatusCode);
 
         // A method left behind when its provider's package was removed.

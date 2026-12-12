@@ -42,7 +42,7 @@ and are checked before the provider is asked, so a carrier is never called about
 
 ## Manual rates
 
-The `PiranhaCommerce.Shipping.Manual` package (with `PiranhaCommerce.Shipping.Manual.Admin` for its page) prices a method from a table of rates, like nopCommerce's "fixed or by weight and total". Rates live at `/shipping-methods/{id}/rates`. In the admin, choose **Set prices** next to the method; a product's weight is in its Online store settings.
+The `PiranhaCommerce.Shipping.Manual` package (with `PiranhaCommerce.Shipping.Manual.Admin` for its page) prices a method from a table of rates, like nopCommerce's "fixed or by weight and total". Rates live at `/shipping-manual/methods/{id}/rates`. In the admin, choose **Set prices** next to the method; a product's weight is in its Online store settings.
 
 **One price everywhere** is a single row: country `*`, no bands, a price. The admin page has a box for exactly that.
 
@@ -74,7 +74,7 @@ Fixed prices and rates used to be part of the online store package. If your host
 - **Copy the fixed prices across.** The generated migration drops `ShippingMethod.Price`. Before that line, add the `INSERT` from the sample host's
   `ShippingProviders` migration (`samples/PiranhaCommerce.Web/Migrations` for SQL Server, `samples/PiranhaCommerce.Web.Migrations.PostgreSql/Migrations` for PostgreSQL).
   It gives each method that had no rates one "everywhere" row at its old price. Without it, those methods are no longer offered.
-- **API:** creating a method no longer takes `price`, and the method no longer returns `price` or `rateCount`; set prices with `PUT /shipping-methods/{id}/rates`.
+- **API:** creating a method no longer takes `price`, and the method no longer returns `price` or `rateCount`; set prices with `PUT /shipping-manual/methods/{id}/rates`.
 
 ## Your own carrier
 

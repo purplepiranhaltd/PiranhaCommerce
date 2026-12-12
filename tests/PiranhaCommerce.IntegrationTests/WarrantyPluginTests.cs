@@ -17,7 +17,7 @@ public class WarrantyPluginTests(PiranhaCommerceFactory factory) : IClassFixture
     {
         var c = await factory.CreateAuthenticatedApiClientAsync();
         var p = await NewProduct(c);
-        var url = $"/api/v1/products/{p.Id}/warranty";
+        var url = $"/api/v1/example-warranty/products/{p.Id}";
 
         Assert.Equal(0, (await c.GetFromJsonAsync<WarrantyDto>(url))!.Months);
 
@@ -36,10 +36,10 @@ public class WarrantyPluginTests(PiranhaCommerceFactory factory) : IClassFixture
     {
         var admin = await factory.CreateAuthenticatedApiClientAsync();
         var p = await NewProduct(admin);
-        var url = $"/api/v1/products/{p.Id}/warranty";
+        var url = $"/api/v1/example-warranty/products/{p.Id}";
 
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(url, new WarrantyInput { Months = 601 })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/v1/products/{Guid.NewGuid()}/warranty")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/v1/example-warranty/products/{Guid.NewGuid()}")).StatusCode);
 
         var (email, password) = await factory.CreateReadOnlyUserAsync();
         var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
