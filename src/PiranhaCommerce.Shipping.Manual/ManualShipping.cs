@@ -158,7 +158,7 @@ internal sealed class ManualShippingRateProvider(PiranhaCommerceDbContext db) : 
 
     public string Key => ProviderKey;
     public string Title => "Manual rates";
-    public string? SettingsPath(Guid shippingMethodId) => $"/admin/orders/shipping/{shippingMethodId}/rates";
+    public string? SettingsPath(Guid shippingMethodId) => $"/admin/configuration/shipping/{shippingMethodId}/rates";
 
     public async Task<decimal?> PriceAsync(ShippingRateRequest request, CancellationToken ct = default)
     {

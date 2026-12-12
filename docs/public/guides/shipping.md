@@ -8,7 +8,7 @@ This guide follows an order out of the door and back: how delivery is priced, ho
 
 ## Shipping methods
 
-A shipping method (`/shipping-methods`; admin: Orders > Shipping methods) has a name, the **shipping provider** that prices it, and optionally a spend above which it is free. Once any method is active, checkout must choose one. With none, shipping is free.
+A shipping method (`/shipping-methods`; admin: Configuration > Shipping methods) has a name, the **shipping provider** that prices it, and optionally a spend above which it is free. Once any method is active, checkout must choose one. With none, shipping is free.
 
 - **Providers.** A provider is a plugin that answers "what does this method cost for this parcel". `PiranhaCommerce.Shipping.Manual` (below) prices from your own table of rates; a carrier package can ask the carrier. `GET /shipping-providers` lists those installed; give `provider` when creating a method (left out, it is the only one installed, or `manual`). An update without it keeps the method's provider.
 - **What the shop adds on top.** "Free when the basket reaches" and free-shipping discounts apply to whatever the provider charges, so they work with every provider. Both judge the basket on the goods after discounts.
@@ -19,7 +19,7 @@ A shipping method (`/shipping-methods`; admin: Orders > Shipping methods) has a 
 
 ### When a method is offered
 
-Each method can have rules, set on the method itself (admin: **When it is offered** on Orders > Shipping methods). They work the same whatever the provider,
+Each method can have rules, set on the method itself (admin: **When it is offered** on Configuration > Shipping methods). They work the same whatever the provider,
 and are checked before the provider is asked, so a carrier is never called about a method the shop would not offer. Every rule is optional.
 
 | Rule | Field | Offered only when |
@@ -89,7 +89,7 @@ up the buyer.
 
 ### Zones
 
-A zone (`/shipping-zones`; admin: Orders > Shipping zones) groups countries, or only some postcode areas of a country. For example, `GB` with `IV, HS, KW` for the Highlands, `GB` with `BT` for Northern Ireland, and `*` for everywhere else.
+A zone (`/shipping-zones`; admin: Configuration > Shipping zones) groups countries, or only some postcode areas of a country. For example, `GB` with `IV, HS, KW` for the Highlands, `GB` with `BT` for Northern Ireland, and `*` for everywhere else.
 
 - A destination is in one zone only: a country and postcode start can be in just one zone.
 - A destination is resolved by the **longest matching postcode start**, then the zone holding its whole country, then the `*` zone.
@@ -102,7 +102,7 @@ Pass the delivery `postalCode` to a quote (`QuoteInput`) and to `shipping-option
 
 ### Carriers
 
-A carrier (`/shipping-carriers`; admin: Orders > Shipping carriers) has a name and an optional tracking link containing `{tracking}`. Give `carrierId` when recording a shipment, and the carrier's name and a tracking link built from the tracking number are kept on the parcel.
+A carrier (`/shipping-carriers`; admin: Configuration > Shipping carriers) has a name and an optional tracking link containing `{tracking}`. Give `carrierId` when recording a shipment, and the carrier's name and a tracking link built from the tracking number are kept on the parcel.
 
 - A `trackingUrl` you give wins over the carrier's.
 - A free-text carrier name still works.

@@ -1,9 +1,9 @@
-@page "/admin/orders/shipping/{Id:guid}/rates"
+@page "/admin/configuration/shipping/{Id:guid}/rates"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.Access)]
 @inject AdminScopeRunner Scope
 
 <PageTitle>Shipping rates - PiranhaCommerce</PageTitle>
-<p><a href="/admin/orders/shipping">Shipping methods</a></p>
+<p><a href="/admin/configuration/shipping">Shipping methods</a></p>
 <h1>Rates for @(_method?.Name ?? "this method")</h1>
 
 @if (_error is not null)

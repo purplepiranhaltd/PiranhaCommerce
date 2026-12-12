@@ -107,7 +107,7 @@ Each product has a quantity (to four decimal places, so goods sold by weight wor
 
 Stock is held per **location**: a warehouse, a shop, a van. A default location always exists and is used whenever a caller names none, so a single-site shop never has to think about locations. Locations are deactivated, never deleted. Each movement records the balance at its own location.
 
-Locations form a **tree** with the default one at the top (admin: Catalog > Locations), so a business can group them as it is organised: stores inside regions, or an online shop and several warehouses side by side.
+Locations form a **tree** with the default one at the top (admin: Business > Locations), so a business can group them as it is organised: stores inside regions, or an online shop and several warehouses side by side.
 
 - Each location, the top one included, either **holds stock** or only groups others. Adjustments and transfers are refused at one that does not hold stock.
 - A location can have a **postcode** (a UK one, tidied to `NR1 3QN` form; a typo is refused). It is only used by the [nearest rule](#nearest-to-the-customer). `POST` and `PUT /stock-locations` take `postcode`: left out it is unchanged, empty it is cleared.
@@ -133,7 +133,7 @@ Under **Orders > Online supply** you tick the locations that send online orders 
 
 The third rule built in (`nearest`). It works as priority order does, one location if any has it all, otherwise as few as possible, but **between equal choices the location nearest the buyer wins**, then the one higher in the list. "Fewest parcels first" is deliberate: a far warehouse that has everything beats two near ones that would split the order.
 
-- **Give each supplying location a postcode** under Catalog > Locations. One without a postcode is treated as furthest away. With this rule chosen, the Online supply page flags a postcode the service does not know, so a typo does not quietly turn this back into priority order.
+- **Give each supplying location a postcode** under Business > Locations. One without a postcode is treated as furthest away. With this rule chosen, the Online supply page flags a postcode the service does not know, so a typo does not quietly turn this back into priority order.
 - **UK only for now.** If the delivery address is not in the UK (country `GB`), has no usable postcode, or the postcode service does not answer within a few seconds, the order is simply sent by priority order. Checkout never fails because of it.
 - **Privacy: while this rule is chosen, the buyer's postcode, and nothing else about them, is sent to the postcode service** (postcodes.io by default), and each supplying location's postcode too. Say so in your privacy notice. Nothing is sent under the other rules. Answers are kept in memory (a found postcode for a month, a failure for ten minutes), so each is asked about once.
 - **Settings and your own lookup.** `PiranhaCommerce:Ecommerce:PostcodeLookup:BaseUrl` (default `https://api.postcodes.io`; point it at your own copy of the open-source service to keep postcodes inside your network) and `TimeoutSeconds` (default 3). To use another service or your own data, register an `IPostcodeLocator` (`services.AddSingleton<IPostcodeLocator, T>()`); it receives only a postcode and returns a latitude and longitude, or null.
@@ -179,7 +179,7 @@ The Low stock page (`GET /stock/low?threshold=`) lists what is at or below a lev
 
 ### Moving stock between locations
 
-Transfers (`/stock/transfers`, admin: Catalog > Stock transfers) move stock in two steps, by two people.
+Transfers (`/stock/transfers`, admin: Inventory > Stock transfers) move stock in two steps, by two people.
 
 1. **Send.** `POST` creates the transfer. The stock leaves the sending location at once (refused if there is not enough) and the transfer is **in transit**: on neither shelf, but listed at `GET /stock/in-transit` (per product and route) and shown as `inTransit` on a product's stock level.
 2. **Receive.** `POST /{id}/receive` adds what arrived to the receiving location. By default a different user must receive it (`PiranhaCommerce:Stock:AllowSameUserToReceive` allows the same one). To say that less or more arrived than was sent, send `{ "lines": [{ "productId", "quantity" }] }`. The transfer is then flagged (`hasDiscrepancy`; filter the list with `?discrepancies=true`).

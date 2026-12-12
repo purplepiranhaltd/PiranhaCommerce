@@ -1,9 +1,9 @@
-@page "/admin/orders/promotions"
+@page "/admin/promotions/codes"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = PiranhaCommerce.Core.Identity.PermissionPolicies.CatalogView)]
 @inject AdminScopeRunner Scope
 
-<PageTitle>Promotions - PiranhaCommerce</PageTitle>
-<h1>Promotions</h1>
+<PageTitle>Promotion codes - PiranhaCommerce</PageTitle>
+<h1>Promotion codes</h1>
 <p class="pc-muted">
     A promo code takes money off the goods in a basket before shipping and tax are worked out. A code cannot be renamed once created.
     Cancelling an order gives its use of the code back.

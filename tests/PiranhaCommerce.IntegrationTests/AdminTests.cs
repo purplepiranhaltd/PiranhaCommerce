@@ -175,6 +175,21 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.DoesNotContain("negative-stock", Section(dashboard, "catalog"));
         Assert.DoesNotContain("/admin/orders/reports", Section(dashboard, "orders"));
 
+        // Locations are under Business, transfers under Inventory, and the shipping set-up under Configuration: none of them under Catalog or Orders.
+        Assert.Contains("href=\"/admin/business/locations\"", Section(dashboard, "business"));
+        Assert.Contains("href=\"/admin/inventory/stock-transfers\"", Section(dashboard, "inventory"));
+        var configuration = Section(dashboard, "configuration");
+        foreach (var href in new[] { "/admin/configuration/shipping", "/admin/configuration/shipping-zones", "/admin/configuration/shipping-carriers" })
+            Assert.Contains($"href=\"{href}\"", configuration);
+        foreach (var gone in new[] { "business/locations", "inventory/stock-transfers" }) Assert.DoesNotContain(gone, Section(dashboard, "catalog"));
+        Assert.DoesNotContain("shipping", Section(dashboard, "orders"));
+        var promotions = Section(dashboard, "promotions");
+        foreach (var href in new[] { "/admin/promotions/codes", "/admin/promotions/discounts", "/admin/promotions/sales", "/admin/promotions/group-discounts" })
+        {
+            Assert.Contains($"href=\"{href}\"", promotions);
+            Assert.DoesNotContain(href, Section(dashboard, "orders"));
+        }
+
         // System holds the plugins list, webhooks and the audit log; each of the last two comes from its own package.
         var system = Section(dashboard, "system");
         Assert.Contains("href=\"/admin/system/plugins\"", system);
@@ -205,7 +220,7 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("<h1>Roles</h1>", await (await browser.GetAsync("/admin/staff/roles")).Content.ReadAsStringAsync());
 
         // Every section has an icon, and on the dashboard they are all closed.
-        Assert.Equal(7, System.Text.RegularExpressions.Regex.Matches(dashboard, "class=\"pc-nav-toggle\"").Count); // including the admin's own Staff and System sections
+        Assert.Equal(11, System.Text.RegularExpressions.Regex.Matches(dashboard, "class=\"pc-nav-toggle\"").Count); // including the admin's own Staff and System sections
         Assert.Equal(System.Text.RegularExpressions.Regex.Matches(dashboard, "class=\"pc-nav-toggle").Count, System.Text.RegularExpressions.Regex.Matches(dashboard, "aria-expanded=\"false\"").Count);
         Assert.Contains("<svg class=\"pc-icon\"", dashboard);
 
@@ -291,7 +306,7 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         var browser = NewBrowser();
         await SignInAsync(browser);
 
-        var locations = await browser.GetAsync("/admin/catalog/stock-locations");
+        var locations = await browser.GetAsync("/admin/business/locations");
         Assert.Equal(HttpStatusCode.OK, locations.StatusCode);
         Assert.Contains("<h1>Locations</h1>", await locations.Content.ReadAsStringAsync());
 
@@ -299,7 +314,7 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.OK, negative.StatusCode);
         Assert.Contains("<h1>Negative stock</h1>", await negative.Content.ReadAsStringAsync());
 
-        var transfers = await browser.GetAsync("/admin/catalog/stock-transfers");
+        var transfers = await browser.GetAsync("/admin/inventory/stock-transfers");
         Assert.Equal(HttpStatusCode.OK, transfers.StatusCode);
         Assert.Contains("<h1>Stock transfers</h1>", await transfers.Content.ReadAsStringAsync());
 
@@ -330,8 +345,8 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("<h2 style=\"margin-top:0\">Sign-in</h2>", existing);
         Assert.Contains("<h2 style=\"margin-top:0\">Customer groups</h2>", existing);
         Assert.Contains("<h1>Customer groups</h1>", await (await browser.GetAsync("/admin/customers/groups")).Content.ReadAsStringAsync());
-        Assert.Contains("<h1>Group category discounts</h1>", await (await browser.GetAsync("/admin/orders/group-discounts")).Content.ReadAsStringAsync());
-        Assert.Contains("<h1>Sales</h1>", await (await browser.GetAsync("/admin/orders/sales")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Group category discounts</h1>", await (await browser.GetAsync("/admin/promotions/group-discounts")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Sales</h1>", await (await browser.GetAsync("/admin/promotions/sales")).Content.ReadAsStringAsync());
         Assert.Contains("Erase personal data", existing);
 
         var fresh = await (await browser.GetAsync("/admin/customers/new")).Content.ReadAsStringAsync();
@@ -406,18 +421,18 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("Record payment", html);
         Assert.Contains("Shipping", html);
         Assert.Contains("Tax", html);
-        var shipping = await (await browser.GetAsync("/admin/orders/shipping")).Content.ReadAsStringAsync();
+        var shipping = await (await browser.GetAsync("/admin/configuration/shipping")).Content.ReadAsStringAsync();
         Assert.Contains("<h1>Shipping methods</h1>", shipping);
         Assert.Contains("When it is offered", shipping); // the rules, with zones, groups and categories loaded
         Assert.DoesNotContain("Could not load", shipping);
         Assert.Contains("<h1>Back-in-stock requests</h1>", await (await browser.GetAsync("/admin/orders/stock-alerts")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Wishlists</h1>", await (await browser.GetAsync("/admin/orders/wishlists")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Product reviews</h1>", await (await browser.GetAsync("/admin/orders/reviews")).Content.ReadAsStringAsync());
-        Assert.Contains("<h1>Shipping zones</h1>", await (await browser.GetAsync("/admin/orders/shipping-zones")).Content.ReadAsStringAsync());
-        Assert.Contains("<h1>Shipping carriers</h1>", await (await browser.GetAsync("/admin/orders/shipping-carriers")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Shipping zones</h1>", await (await browser.GetAsync("/admin/configuration/shipping-zones")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Shipping carriers</h1>", await (await browser.GetAsync("/admin/configuration/shipping-carriers")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Tax</h1>", await (await browser.GetAsync("/admin/orders/tax")).Content.ReadAsStringAsync());
-        Assert.Contains("<h1>Promotions</h1>", await (await browser.GetAsync("/admin/orders/promotions")).Content.ReadAsStringAsync());
-        Assert.Contains("<h1>Discounts</h1>", await (await browser.GetAsync("/admin/orders/discounts")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Promotion codes</h1>", await (await browser.GetAsync("/admin/promotions/codes")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Discounts</h1>", await (await browser.GetAsync("/admin/promotions/discounts")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Webhooks</h1>", await (await browser.GetAsync("/admin/webhooks")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Gift vouchers</h1>", await (await browser.GetAsync("/admin/orders/vouchers")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Unreconciled payments</h1>", await (await browser.GetAsync("/admin/orders/unreconciled")).Content.ReadAsStringAsync());

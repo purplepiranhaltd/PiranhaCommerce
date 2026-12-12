@@ -43,7 +43,7 @@ Not built: entering prices tax-inclusive, and tax-inclusive figures on the baske
 
 ## Sales
 
-A sale (`/sales`, admin: Orders > Sales) takes a percentage off the regular price between a start and an end (UTC). It can cover:
+A sale (`/sales`, admin: Promotions > Sales) takes a percentage off the regular price between a start and an end (UTC). It can cover:
 
 - all products,
 - whole categories, including their sub-categories (`PUT|DELETE /sales/{id}/categories/{categoryId}`), or
@@ -68,7 +68,7 @@ A customer group can give its members a percentage off every product (`discountP
 
 ### Group discounts by category
 
-A group can also have a percentage for a whole category (`GET /customer-groups/{id}/category-discounts`, `PUT|DELETE .../{categoryId}` with `{ "percent" }`; admin: Orders > Group category discounts).
+A group can also have a percentage for a whole category (`GET /customer-groups/{id}/category-discounts`, `PUT|DELETE .../{categoryId}` with `{ "percent" }`; admin: Promotions > Group category discounts).
 
 - It covers the category's sub-categories; the nearest category that has one set wins.
 - It replaces the group's own percentage for products in it, and `0` means no discount there.
@@ -107,7 +107,7 @@ A promo code (`/promotions`; shoppers use `POST|DELETE /baskets/{id}/promo`) tak
 
 ## Discounts
 
-Discounts (`/discounts`; admin: Orders > Discounts) are a richer tool than promo codes. A discount is one of:
+Discounts (`/discounts`; admin: Promotions > Discounts) are a richer tool than promo codes. A discount is one of:
 
 | Kind | What it does |
 |---|---|
