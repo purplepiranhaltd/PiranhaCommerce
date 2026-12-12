@@ -56,4 +56,4 @@ Open `/admin`, then Orders. The order is at the stage Placed. Move it through Pr
 
 - Put real money through it: [Payments](../guides/payments.md).
 - Prices, tax and discounts: [Prices, tax and discounts](../guides/pricing.md).
-- Build your own pages: the storefront API is described by the OpenAPI document at `/openapi/v1.json`.
+- Build your own pages: the storefront API is described by the OpenAPI document at `/openapi/v1.json`, and the interactive reference at `/scalar` lets you browse and try it.

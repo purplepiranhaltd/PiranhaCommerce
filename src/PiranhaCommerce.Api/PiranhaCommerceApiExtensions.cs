@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Scalar.AspNetCore;
 using PiranhaCommerce.Api.Auth;
 using PiranhaCommerce.Api.RateLimiting;
 using PiranhaCommerce.Core.Identity;
@@ -37,7 +38,8 @@ public static class PiranhaCommerceApiExtensions
     public static PiranhaCommerceBuilder AddPiranhaCommerceApi(this PiranhaCommerceBuilder builder)
     {
         var services = builder.Services;
-        services.AddOpenApi();
+        services.AddOpenApi(o => o.AddDocumentTransformer<ApiDocumentTransformer>().AddOperationTransformer<ApiOperationTransformer>());
+        services.AddOptions<PiranhaCommerceApiOptions>().BindConfiguration(PiranhaCommerceApiOptions.SectionName);
         services.AddOptions<PiranhaCommerceJwtOptions>().BindConfiguration(PiranhaCommerceJwtOptions.SectionName)
             // No signing key: in Development make a temporary one, so a new project works without setup (tokens stop working when the
             // app restarts). Anywhere else the app refuses to start, so a missing key is found at deployment and not on the first sign-in.
@@ -129,6 +131,13 @@ public static class PiranhaCommerceApiExtensions
             c.MapEndpoints(storefront);
 
         app.MapOpenApi().AllowAnonymous();
+
+        // The interactive reference for that document. It needs no sign-in to open (it is a page, and the document it reads is public too);
+        // calls it makes carry whatever token the person pastes in. Development only unless the setting turns it on.
+        var apiOptions = app.ServiceProvider.GetRequiredService<IOptions<PiranhaCommerceApiOptions>>().Value;
+        if (apiOptions.Reference ?? app.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())
+            app.MapScalarApiReference(apiOptions.ReferencePath, o => o.WithTitle("PiranhaCommerce API").WithDynamicBaseServerUrl().WithDefaultHttpClient(ScalarTarget.Shell, ScalarClient.Curl)
+                .AddPreferredSecuritySchemes(ApiDocumentTransformer.BearerScheme)).AllowAnonymous();
         return app;
     }
 }
