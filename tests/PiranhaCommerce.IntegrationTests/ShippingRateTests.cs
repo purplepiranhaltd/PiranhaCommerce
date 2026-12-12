@@ -133,7 +133,7 @@ public class ShippingRateTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
             // A 10% code takes the goods to 45.00: the lower band, 4.00 + 10% of 45.00.
             var code = "SHIP" + Tag();
-            Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10m }, Json)).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10m }, Json)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/v1/baskets/{basket.Id}/promo", new CodeInput { Code = code })).StatusCode);
             Assert.Equal(8.5m, await ShippingQuoted(c, basket, method.Id, "GB"));
 

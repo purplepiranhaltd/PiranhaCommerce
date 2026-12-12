@@ -30,7 +30,7 @@ public class StockTransferTests(PiranhaCommerceFactory factory) : IClassFixture<
     }
 
     private static async Task<StockLocationDto> NewLocation(HttpClient c) =>
-        await Read<StockLocationDto>(await c.PostAsJsonAsync("/api/v1/stock-locations", new StockLocationInput { Code = "L" + Tag(), Name = "Place " + Tag(), Active = true }));
+        await Read<StockLocationDto>(await c.PostAsJsonAsync("/api/v1/locations", new StockLocationInput { Code = "L" + Tag(), Name = "Place " + Tag(), Active = true }));
 
     private static async Task<ProductDto> NewProduct(HttpClient c, StockLocationDto at, decimal quantity)
     {

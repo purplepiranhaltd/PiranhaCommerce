@@ -143,9 +143,9 @@ public class VariantTests(PiranhaCommerceFactory factory) : IClassFixture<Piranh
         await staff.PutAsJsonAsync($"/api/v1/products/{p.Id}/categories", new ProductCategoriesInput { CategoryIds = [category.Id] });
 
         var sale = await SaleTests.NewSale(staff, 25m);
-        await staff.PutAsync($"/api/v1/sales/{sale.Id}/categories/{category.Id}", null);
+        await staff.PutAsync($"/api/v1/promotions/sales/{sale.Id}/categories/{category.Id}", null);
         var price = (await Read<List<ShopperPriceDto>>(await anon.GetAsync($"/api/v1/storefront/guest/prices?productIds={variant.ProductId}"))).Single();
         Assert.Equal((40m, 30m, true), (price.RegularPrice, price.Price, price.Discounted));
-        await staff.DeleteAsync($"/api/v1/sales/{sale.Id}");
+        await staff.DeleteAsync($"/api/v1/promotions/sales/{sale.Id}");
     }
 }

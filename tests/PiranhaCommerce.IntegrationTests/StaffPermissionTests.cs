@@ -87,7 +87,7 @@ public class StaffPermissionTests(PiranhaCommerceFactory factory) : IClassFixtur
         var client = await StaffAsync(Permissions.CatalogEdit);
         Assert.Equal(HttpStatusCode.OK, await Status(client.GetAsync("/api/v1/products")));
         Assert.Equal(HttpStatusCode.Forbidden, await Status(client.PostAsJsonAsync($"/api/v1/products/{Nobody}/stock/adjustments", new { })));
-        Assert.Equal(HttpStatusCode.Forbidden, await Status(client.PostAsJsonAsync("/api/v1/sales", new { })));
+        Assert.Equal(HttpStatusCode.Forbidden, await Status(client.PostAsJsonAsync("/api/v1/promotions/sales", new { })));
 
         var stock = await StaffAsync(Permissions.StockAdjust);
         Assert.Equal(HttpStatusCode.OK, await Status(stock.GetAsync("/api/v1/stock/low")));

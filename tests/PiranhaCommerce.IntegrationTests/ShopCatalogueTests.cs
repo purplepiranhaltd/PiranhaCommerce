@@ -180,8 +180,8 @@ public class ShopCatalogueTests(PiranhaCommerceFactory factory) : IClassFixture<
         var plain = await Product(staff, tag, "Plain item", 20m);
 
         var starts = DateTimeOffset.UtcNow.AddDays(-1);
-        var sale = await Read<SaleDto>(await staff.PostAsJsonAsync("/api/v1/sales", new SaleInput { Name = "Sale " + tag, StartsUtc = starts, EndsUtc = starts.AddDays(5), Percent = 25m }, Json));
-        Assert.True((await staff.PutAsJsonAsync($"/api/v1/sales/{sale.Id}/products/{onSale.Id}", new SaleProductInput(), Json)).IsSuccessStatusCode);
+        var sale = await Read<SaleDto>(await staff.PostAsJsonAsync("/api/v1/promotions/sales", new SaleInput { Name = "Sale " + tag, StartsUtc = starts, EndsUtc = starts.AddDays(5), Percent = 25m }, Json));
+        Assert.True((await staff.PutAsJsonAsync($"/api/v1/promotions/sales/{sale.Id}/products/{onSale.Id}", new SaleProductInput(), Json)).IsSuccessStatusCode);
 
         var seen = (await List(anon, $"q={tag}")).Items.ToDictionary(i => i.Id);
         Assert.Equal((15m, 20m, true), (seen[onSale.Id].Price.Price, seen[onSale.Id].Price.RegularPrice, seen[onSale.Id].Price.Discounted));

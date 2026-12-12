@@ -57,7 +57,7 @@ public class TaxInclusiveTests(PiranhaCommerceFactory factory) : IClassFixture<P
         var anon = factory.CreateClient();
         var p = await TaxedProduct(staff, 10m, 20m, "QX");
         var sale = await SaleTests.NewSale(staff, 25m);
-        await staff.PutAsJsonAsync($"/api/v1/sales/{sale.Id}/products/{p.Id}", new SaleProductInput());
+        await staff.PutAsJsonAsync($"/api/v1/promotions/sales/{sale.Id}/products/{p.Id}", new SaleProductInput());
 
         var guest = await Price(anon, p, "QX");
         Assert.Equal((7.5m, 9m, 12m), (guest.Price, guest.PriceIncludingTax, guest.RegularPriceIncludingTax));
@@ -67,7 +67,7 @@ public class TaxInclusiveTests(PiranhaCommerceFactory factory) : IClassFixture<P
         shopperClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reg.Token.AccessToken);
         Assert.Equal(guest with { }, await Price(shopperClient, p, "QX", "/api/v1/storefront/prices"));
         Assert.Equal(guest, await Price(staff, p, "QX", $"/api/v1/customers/{reg.Profile.Id}/prices"));
-        await staff.DeleteAsync($"/api/v1/sales/{sale.Id}");
+        await staff.DeleteAsync($"/api/v1/promotions/sales/{sale.Id}");
     }
 
     private sealed class HomeCountryFactory : PiranhaCommerceFactory
@@ -99,7 +99,7 @@ public class TaxInclusiveTests(PiranhaCommerceFactory factory) : IClassFixture<P
         foreach (var (p, q) in new[] { (a, 3), (b, 2), (untaxed, 1) })
             await anon.PutAsJsonAsync($"/api/v1/storefront/guest/baskets/{basket.Id}/lines/{p.Id}", new BasketLineInput { Quantity = q });
         var code = "TI" + Tag().ToUpperInvariant();
-        await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10 }, Json);
+        await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10 }, Json);
         await anon.PostAsJsonAsync($"/api/v1/storefront/guest/baskets/{basket.Id}/promo", new CodeInput { Code = code });
 
         var quote = await Read<QuoteDto>(await anon.PostAsJsonAsync($"/api/v1/storefront/guest/baskets/{basket.Id}/quote", new QuoteInput { CountryCode = "QX" }));

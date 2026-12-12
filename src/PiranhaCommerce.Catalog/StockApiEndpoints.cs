@@ -32,7 +32,7 @@ internal sealed class StockApiEndpoints : IApiEndpointContributor
             .WithTags("Stock").RequirePermission(Permissions.CatalogView);
 
         // Locations are deactivated rather than deleted: the ledger refers to them.
-        var locations = api.MapGroup("/stock-locations").WithTags("Stock locations").RequirePermission(Permissions.CatalogView);
+        var locations = api.MapGroup("/locations").WithTags("Locations").RequirePermission(Permissions.CatalogView);
 
         locations.MapGet("/", async (IStockLocationService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
 
@@ -42,7 +42,7 @@ internal sealed class StockApiEndpoints : IApiEndpointContributor
         locations.MapPost("/", async (StockLocationInput input, IStockLocationService svc, CancellationToken ct) =>
             {
                 var created = await svc.CreateAsync(input, ct);
-                return Results.Created($"/api/v1/stock-locations/{created.Id}", created);
+                return Results.Created($"/api/v1/locations/{created.Id}", created);
             })
             .RequirePermission(Permissions.StockAdjust);
 

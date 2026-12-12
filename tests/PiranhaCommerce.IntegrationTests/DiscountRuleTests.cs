@@ -26,7 +26,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
     public async Task DisposeAsync()
     {
-        foreach (var id in _rules) await _c.DeleteAsync($"/api/v1/discounts/{id}");
+        foreach (var id in _rules) await _c.DeleteAsync($"/api/v1/promotions/discounts/{id}");
         foreach (var id in _methods) await _c.DeleteAsync($"/api/v1/shipping-methods/{id}");
     }
 
@@ -34,7 +34,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
     {
         var input = new DiscountRuleInput { Name = "D " + Tag() };
         set(input);
-        var r = await Read<DiscountRuleDto>(await _c.PostAsJsonAsync("/api/v1/discounts", input, Json));
+        var r = await Read<DiscountRuleDto>(await _c.PostAsJsonAsync("/api/v1/promotions/discounts", input, Json));
         _rules.Add(r.Id);
         return r;
     }
@@ -94,7 +94,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
         Assert.Equal(rule.Name, Assert.Single(order.Discounts!).Name);
 
         // Deleting the rule later leaves the order's copy.
-        await _c.DeleteAsync($"/api/v1/discounts/{rule.Id}");
+        await _c.DeleteAsync($"/api/v1/promotions/discounts/{rule.Id}");
         var again = await Read<OrderDto>(await _c.GetAsync($"/api/v1/orders/{order.Id}"));
         Assert.Equal(rule.Name, Assert.Single(again.Discounts!).Name);
     }
@@ -216,7 +216,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
         await UseCode(first.Id, code);
         Assert.Equal(2m, (await Quote(first.Id)).DiscountTotal);
         var order = await Read<OrderDto>(await Place(first.Id, alice.Id));
-        Assert.Equal(1, (await Read<DiscountRuleDto>(await _c.GetAsync($"/api/v1/discounts/{rule.Id}"))).Redeemed);
+        Assert.Equal(1, (await Read<DiscountRuleDto>(await _c.GetAsync($"/api/v1/promotions/discounts/{rule.Id}"))).Redeemed);
 
         var second = await Basket(alice.Id, (p, 1));
         await UseCode(second.Id, code);
@@ -226,7 +226,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
         await UseCode(bobs.Id, code);
         Assert.Equal(2m, (await Quote(bobs.Id)).DiscountTotal);
         Assert.True((await Place(bobs.Id, bob.Id)).IsSuccessStatusCode);
-        Assert.Equal(2, (await Read<DiscountRuleDto>(await _c.GetAsync($"/api/v1/discounts/{rule.Id}"))).Redeemed);
+        Assert.Equal(2, (await Read<DiscountRuleDto>(await _c.GetAsync($"/api/v1/promotions/discounts/{rule.Id}"))).Redeemed);
 
         var carol = await Read<CustomerDto>(await _c.PostAsJsonAsync("/api/v1/customers", new CustomerInput { Email = $"c-{Tag()}@example.com" }));
         var carols = await Basket(carol.Id, (p, 1));
@@ -237,7 +237,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
 
         // Cancelling Alice's order gives the use back, to the discount and to Alice.
         Assert.True((await _c.PostAsJsonAsync($"/api/v1/orders/{order.Id}/stage", new OrderStageInput { Stage = OrderStage.Cancelled }, Json)).IsSuccessStatusCode);
-        Assert.Equal(1, (await Read<DiscountRuleDto>(await _c.GetAsync($"/api/v1/discounts/{rule.Id}"))).Redeemed);
+        Assert.Equal(1, (await Read<DiscountRuleDto>(await _c.GetAsync($"/api/v1/promotions/discounts/{rule.Id}"))).Redeemed);
         Assert.Equal(2m, (await Quote(second.Id)).DiscountTotal);
     }
 
@@ -267,7 +267,7 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
         {
             var i = new DiscountRuleInput { Name = "Bad " + Tag(), Kind = DiscountKind.PercentOff, Value = 10m, ProductIds = [p.Id] };
             set(i);
-            var r = await _c.PostAsJsonAsync("/api/v1/discounts", i, Json);
+            var r = await _c.PostAsJsonAsync("/api/v1/promotions/discounts", i, Json);
             if (r.IsSuccessStatusCode) _rules.Add((await Read<DiscountRuleDto>(r)).Id);
             return r.StatusCode;
         }
@@ -286,24 +286,24 @@ public class DiscountRuleTests(PiranhaCommerceFactory factory) : IClassFixture<P
         var code = "DUP" + Tag();
         Assert.Equal(HttpStatusCode.Created, await Try(i => i.Code = code));
         Assert.Equal(HttpStatusCode.BadRequest, await Try(i => i.Code = code.ToLowerInvariant()));                          // another discount's code
-        var promo = await Read<PromotionDto>(await _c.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = "PR" + Tag(), Kind = PromotionKind.Percent, Value = 5m }, Json));
+        var promo = await Read<PromotionDto>(await _c.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = "PR" + Tag(), Kind = PromotionKind.Percent, Value = 5m }, Json));
         try { Assert.Equal(HttpStatusCode.BadRequest, await Try(i => i.Code = promo.Code)); }                                // a promo code
-        finally { await _c.DeleteAsync($"/api/v1/promotions/{promo.Id}"); }
+        finally { await _c.DeleteAsync($"/api/v1/promotions/codes/{promo.Id}"); }
 
         // Replace: targets change, the uses stay.
         var rule = await Rule(r => { r.Kind = DiscountKind.PercentOff; r.Value = 10m; r.ProductIds = [p.Id]; });
         var other = await Product(10m);
-        var put = await _c.PutAsJsonAsync($"/api/v1/discounts/{rule.Id}", new DiscountRuleInput { Name = "Renamed", Kind = DiscountKind.AmountOff, Value = 2m, ProductIds = [other.Id] }, Json);
+        var put = await _c.PutAsJsonAsync($"/api/v1/promotions/discounts/{rule.Id}", new DiscountRuleInput { Name = "Renamed", Kind = DiscountKind.AmountOff, Value = 2m, ProductIds = [other.Id] }, Json);
         var updated = await Read<DiscountRuleDto>(put);
         Assert.Equal(("Renamed", DiscountKind.AmountOff, other.Id), (updated.Name, updated.Kind, Assert.Single(updated.Products).Id));
-        Assert.Equal(HttpStatusCode.NotFound, (await _c.PutAsJsonAsync($"/api/v1/discounts/{Guid.NewGuid()}", new DiscountRuleInput { Name = "x", Value = 1m, AllProducts = true }, Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _c.GetAsync($"/api/v1/discounts/{Guid.NewGuid()}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _c.DeleteAsync($"/api/v1/discounts/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _c.PutAsJsonAsync($"/api/v1/promotions/discounts/{Guid.NewGuid()}", new DiscountRuleInput { Name = "x", Value = 1m, AllProducts = true }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _c.GetAsync($"/api/v1/promotions/discounts/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _c.DeleteAsync($"/api/v1/promotions/discounts/{Guid.NewGuid()}")).StatusCode);
 
         var (email, password) = await factory.CreateReadOnlyUserAsync();
         var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
-        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/discounts")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/discounts", new DiscountRuleInput { Name = "x", Value = 1m, AllProducts = true }, Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync($"/api/v1/discounts/{rule.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/promotions/discounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/promotions/discounts", new DiscountRuleInput { Name = "x", Value = 1m, AllProducts = true }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync($"/api/v1/promotions/discounts/{rule.Id}")).StatusCode);
     }
 }

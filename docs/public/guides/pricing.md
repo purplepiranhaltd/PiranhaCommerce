@@ -43,11 +43,11 @@ Not built: entering prices tax-inclusive, and tax-inclusive figures on the baske
 
 ## Sales
 
-A sale (`/sales`, admin: Promotions > Sales) takes a percentage off the regular price between a start and an end (UTC). It can cover:
+A sale (`/promotions/sales`, admin: Promotions > Sales) takes a percentage off the regular price between a start and an end (UTC). It can cover:
 
 - all products,
-- whole categories, including their sub-categories (`PUT|DELETE /sales/{id}/categories/{categoryId}`), or
-- named products, each optionally with a **fixed sale price** instead of the percentage (`PUT /sales/{id}/products/{productId}` with `{ "price" }`, or no price to use the percentage).
+- whole categories, including their sub-categories (`PUT|DELETE /promotions/sales/{id}/categories/{categoryId}`), or
+- named products, each optionally with a **fixed sale price** instead of the percentage (`PUT /promotions/sales/{id}/products/{productId}` with `{ "price" }`, or no price to use the percentage).
 
 `enabled: false` pulls a sale early or holds it back. A sale's status is Off, Scheduled, Running or Ended.
 
@@ -97,7 +97,7 @@ Not built: quantity steps, breaks in the catalogue import, and per-customer limi
 
 ## Promo codes
 
-A promo code (`/promotions`; shoppers use `POST|DELETE /baskets/{id}/promo`) takes a percentage or a fixed amount off the **goods**, never off postage. It can have a minimum spend, start and end dates and a limit on uses.
+A promo code (`/promotions/codes`; shoppers use `POST|DELETE /baskets/{id}/promo`) takes a percentage or a fixed amount off the **goods**, never off postage. It can have a minimum spend, start and end dates and a limit on uses.
 
 - It comes off before shipping and tax, shared across lines in proportion to price (to the penny, exactly). Tax is charged on what each line costs after its share.
 - "Free over X" postage is judged on the goods after the discount.
@@ -107,7 +107,7 @@ A promo code (`/promotions`; shoppers use `POST|DELETE /baskets/{id}/promo`) tak
 
 ## Discounts
 
-Discounts (`/discounts`; admin: Promotions > Discounts) are a richer tool than promo codes. A discount is one of:
+Discounts (`/promotions/discounts`; admin: Promotions > Discounts) are a richer tool than promo codes. A discount is one of:
 
 | Kind | What it does |
 |---|---|

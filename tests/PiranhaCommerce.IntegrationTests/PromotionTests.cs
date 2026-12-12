@@ -26,7 +26,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
         {
             var input = new PromotionInput { Code = "T" + Tag(), Kind = kind, Value = value };
             tweak?.Invoke(input);
-            var r = await Staff.PostAsJsonAsync("/api/v1/promotions", input, Json);
+            var r = await Staff.PostAsJsonAsync("/api/v1/promotions/codes", input, Json);
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
             var p = await Read<PromotionDto>(r);
             _promotions.Add(p.Id);
@@ -75,7 +75,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
         public async Task CleanAsync()
         {
             foreach (var r in await Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? []) await Staff.DeleteAsync($"/api/v1/tax-rules/{r.Id}");
-            foreach (var id in _promotions) await Staff.DeleteAsync($"/api/v1/promotions/{id}");
+            foreach (var id in _promotions) await Staff.DeleteAsync($"/api/v1/promotions/codes/{id}");
             foreach (var id in _methods) await Staff.DeleteAsync($"/api/v1/shipping-methods/{id}");
             // products keep their class until unpublished/reset by the next test; delete classes best-effort
             foreach (var id in _classes) await Staff.DeleteAsync($"/api/v1/tax-classes/{id}");
@@ -124,7 +124,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
             Assert.Equal(promo.Code, order.PromotionCode);
             AssertAddsUp(order);
             Assert.Equal([1m, 2m], order.Lines.Select(l => l.DiscountAmount).Order());
-            Assert.Equal(1, (await Read<PromotionDto>(await scene.Staff.GetAsync($"/api/v1/promotions/{promo.Id}"))).Redeemed);
+            Assert.Equal(1, (await Read<PromotionDto>(await scene.Staff.GetAsync($"/api/v1/promotions/codes/{promo.Id}"))).Redeemed);
         }
         finally { await scene.CleanAsync(); }
     }
@@ -250,7 +250,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
             Assert.Equal(3, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
             var won = results.Single(r => r.StatusCode == HttpStatusCode.OK);
             Assert.Equal(5m, (await Read<OrderDto>(won)).DiscountTotal);
-            Assert.Equal(1, (await Read<PromotionDto>(await scene.Staff.GetAsync($"/api/v1/promotions/{promo.Id}"))).Redeemed);
+            Assert.Equal(1, (await Read<PromotionDto>(await scene.Staff.GetAsync($"/api/v1/promotions/codes/{promo.Id}"))).Redeemed);
         }
         finally { await scene.CleanAsync(); }
     }
@@ -273,7 +273,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
             var cancel = new OrderStageInput { Stage = OrderStage.Cancelled };
             Assert.Equal(HttpStatusCode.OK, (await scene.Staff.PostAsJsonAsync($"/api/v1/orders/{order.Id}/stage", cancel, Json)).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await scene.Staff.PostAsJsonAsync($"/api/v1/orders/{order.Id}/stage", cancel, Json)).StatusCode); // cancelling again does not give another back
-            Assert.Equal(0, (await Read<PromotionDto>(await scene.Staff.GetAsync($"/api/v1/promotions/{promo.Id}"))).Redeemed);
+            Assert.Equal(0, (await Read<PromotionDto>(await scene.Staff.GetAsync($"/api/v1/promotions/codes/{promo.Id}"))).Redeemed);
 
             Assert.Equal(HttpStatusCode.OK, (await scene.Apply(second.Id, promo.Code)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await scene.Place(second.Id, null)).StatusCode);
@@ -288,16 +288,16 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
         try
         {
             var promo = await scene.Promo(PromotionKind.Percent, 10m);
-            var again = await scene.Staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = promo.Code.ToLowerInvariant(), Kind = PromotionKind.Amount, Value = 1m }, Json);
+            var again = await scene.Staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = promo.Code.ToLowerInvariant(), Kind = PromotionKind.Amount, Value = 1m }, Json);
             Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await scene.Staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = "OVER" + Tag(), Kind = PromotionKind.Percent, Value = 101m }, Json)).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await scene.Staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = "a b", Kind = PromotionKind.Percent, Value = 5m }, Json)).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await scene.Staff.PutAsJsonAsync($"/api/v1/promotions/{promo.Id}", new PromotionInput { Code = "RENAMED" + Tag(), Kind = PromotionKind.Percent, Value = 10m }, Json)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await scene.Staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = "OVER" + Tag(), Kind = PromotionKind.Percent, Value = 101m }, Json)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await scene.Staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = "a b", Kind = PromotionKind.Percent, Value = 5m }, Json)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await scene.Staff.PutAsJsonAsync($"/api/v1/promotions/codes/{promo.Id}", new PromotionInput { Code = "RENAMED" + Tag(), Kind = PromotionKind.Percent, Value = 10m }, Json)).StatusCode);
 
             var (email, password) = await factory.CreateReadOnlyUserAsync();
             var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
-            Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/promotions")).StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = "NOPE" + Tag(), Kind = PromotionKind.Percent, Value = 5m }, Json)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/promotions/codes")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = "NOPE" + Tag(), Kind = PromotionKind.Percent, Value = 5m }, Json)).StatusCode);
         }
         finally { await scene.CleanAsync(); }
     }

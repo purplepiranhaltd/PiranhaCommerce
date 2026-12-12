@@ -106,7 +106,7 @@ public class StorefrontAccountTests(PiranhaCommerceFactory factory) : IClassFixt
     public async Task A_shopper_token_cannot_open_the_staff_api_and_a_staff_token_cannot_open_the_storefront()
     {
         var (shopper, _, _) = await RegisterAsync();
-        foreach (var path in new[] { "/api/v1/customers", "/api/v1/products", "/api/v1/orders", "/api/v1/shipping-methods", "/api/v1/stock-locations", "/api/v1/categories" })
+        foreach (var path in new[] { "/api/v1/customers", "/api/v1/products", "/api/v1/orders", "/api/v1/shipping-methods", "/api/v1/locations", "/api/v1/categories" })
             Assert.Equal(HttpStatusCode.Unauthorized, (await shopper.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await shopper.PostAsJsonAsync("/api/v1/customers", new CustomerInput { Email = NewEmail() })).StatusCode);
 

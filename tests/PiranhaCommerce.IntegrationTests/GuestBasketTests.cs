@@ -125,9 +125,9 @@ public class GuestBasketTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
 
         // A promo code that anyone may use works; one limited to a group does not, and looks like any bad code.
         var open = "OPEN" + Tag().ToUpperInvariant(); var limited = "LTD" + Tag().ToUpperInvariant();
-        await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = open, Kind = PromotionKind.Percent, Value = 10 }, Json);
+        await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = open, Kind = PromotionKind.Percent, Value = 10 }, Json);
         var group = await Read<CustomerGroupDto>(await staff.PostAsJsonAsync("/api/v1/customer-groups", new CustomerGroupInput { Name = "G " + Tag() }));
-        await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = limited, Kind = PromotionKind.Percent, Value = 50, CustomerGroupId = group.Id }, Json);
+        await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = limited, Kind = PromotionKind.Percent, Value = 50, CustomerGroupId = group.Id }, Json);
         Assert.Equal(HttpStatusCode.OK, (await anon.PostAsJsonAsync($"{Guests}/{basket.Id}/promo", new CodeInput { Code = open })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await anon.PostAsJsonAsync($"{Guests}/{basket.Id}/promo", new CodeInput { Code = limited })).StatusCode);
         Assert.Equal(2m, (await Read<QuoteDto>(await anon.PostAsJsonAsync($"{Guests}/{basket.Id}/quote", new QuoteInput { CountryCode = "GB" }))).DiscountTotal);
@@ -214,7 +214,7 @@ public class GuestBasketTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
         await AddGuest(anon, guest.Id, gone, 1);
         await staff.PutAsJsonAsync($"/api/v1/products/{gone.Id}/listing", new ProductListingInput { Published = false }); // withdrawn meanwhile
         var code = "MRG" + Tag().ToUpperInvariant();
-        await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10 }, Json);
+        await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10 }, Json);
         await anon.PostAsJsonAsync($"{Guests}/{guest.Id}/promo", new CodeInput { Code = code });
 
         var merged = await Read<BasketDto>(await shopper.PostAsJsonAsync($"/api/v1/storefront/baskets/{mine.Id}/merge", new MergeBasketInput { FromBasketId = guest.Id }));
@@ -225,7 +225,7 @@ public class GuestBasketTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
         // A basket that already has a code keeps it.
         var other = await ShopperBasket(shopper, (p, 1));
         var own = "OWN" + Tag().ToUpperInvariant();
-        await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = own, Kind = PromotionKind.Percent, Value = 5 }, Json);
+        await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = own, Kind = PromotionKind.Percent, Value = 5 }, Json);
         await shopper.PostAsJsonAsync($"/api/v1/storefront/baskets/{other.Id}/promo", new CodeInput { Code = own });
         var guest2 = await NewGuestBasket(anon);
         await AddGuest(anon, guest2.Id, p, 1);
@@ -241,7 +241,7 @@ public class GuestBasketTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
         var p = await NewProduct(staff);
         var group = await Read<CustomerGroupDto>(await staff.PostAsJsonAsync("/api/v1/customer-groups", new CustomerGroupInput { Name = "G " + Tag() }));
         var code = "GRP" + Tag().ToUpperInvariant();
-        await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10, CustomerGroupId = group.Id }, Json);
+        await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10, CustomerGroupId = group.Id }, Json);
 
         var (member, memberId) = await NewShopper();
         await staff.PutAsync($"/api/v1/customer-groups/{group.Id}/members/{memberId}", null);

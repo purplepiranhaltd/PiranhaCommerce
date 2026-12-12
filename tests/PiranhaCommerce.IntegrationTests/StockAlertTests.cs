@@ -170,7 +170,7 @@ public class StockAlertTests(PiranhaCommerceFactory factory) : IClassFixture<Pir
         var email = $"where-{Tag()}@example.com";
         Assert.Equal(HttpStatusCode.NoContent, (await Ask(anonymous, p.Id, email)).StatusCode);
 
-        var shop = await Read<StockLocationDto>(await staff.PostAsJsonAsync("/api/v1/stock-locations", new StockLocationInput { Code = "t" + Tag(), Name = "Shop floor " + Tag() }));
+        var shop = await Read<StockLocationDto>(await staff.PostAsJsonAsync("/api/v1/locations", new StockLocationInput { Code = "t" + Tag(), Name = "Shop floor " + Tag() }));
         Assert.True((await Restock(staff, p.Id, 4, shop.Id)).IsSuccessStatusCode); // not where checkout looks
         await Run();
         Assert.Empty(Mail(email));

@@ -116,7 +116,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
                 await svc.AdjustAsync(id, input, http.User.FindFirst("email")?.Value, ct) is { } v ? Results.Ok(v) : Results.NotFound())
             .RequirePermission(Permissions.VouchersManage);
 
-        var promotions = api.MapGroup("/promotions").WithTags("Promotions").RequirePermission(Permissions.CatalogView);
+        var promotions = api.MapGroup("/promotions/codes").WithTags("Promotions").RequirePermission(Permissions.CatalogView);
 
         promotions.MapGet("/", async (IPromotionService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
 
@@ -126,7 +126,7 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
         promotions.MapPost("/", async (PromotionInput input, IPromotionService svc, CancellationToken ct) =>
             {
                 var p = await svc.CreateAsync(input, ct);
-                return Results.Created($"/api/v1/promotions/{p.Id}", p);
+                return Results.Created($"/api/v1/promotions/codes/{p.Id}", p);
             })
             .RequirePermission(Permissions.PricesManage);
 

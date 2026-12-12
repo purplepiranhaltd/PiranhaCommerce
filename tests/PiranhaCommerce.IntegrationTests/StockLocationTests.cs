@@ -14,7 +14,7 @@ public class StockLocationTests(PiranhaCommerceFactory factory) : IClassFixture<
 
     private static async Task<StockLocationDto> NewLocation(HttpClient c, bool active = true)
     {
-        var r = await c.PostAsJsonAsync("/api/v1/stock-locations", new StockLocationInput { Code = "t" + Tag(), Name = "Test " + Tag(), Active = active });
+        var r = await c.PostAsJsonAsync("/api/v1/locations", new StockLocationInput { Code = "t" + Tag(), Name = "Test " + Tag(), Active = active });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return (await r.Content.ReadFromJsonAsync<StockLocationDto>())!;
     }
@@ -30,13 +30,13 @@ public class StockLocationTests(PiranhaCommerceFactory factory) : IClassFixture<
     public async Task A_default_location_always_exists()
     {
         var c = await factory.CreateAuthenticatedApiClientAsync();
-        var all = (await c.GetFromJsonAsync<List<StockLocationDto>>("/api/v1/stock-locations"))!;
+        var all = (await c.GetFromJsonAsync<List<StockLocationDto>>("/api/v1/locations"))!;
         var main = Assert.Single(all, l => l.IsDefault);
         Assert.Equal(StockLocations.DefaultId, main.Id);
         Assert.Equal("MAIN", main.Code);
 
         // it cannot be switched off
-        var off = await c.PutAsJsonAsync($"/api/v1/stock-locations/{main.Id}", new StockLocationInput { Code = main.Code, Name = main.Name, Active = false });
+        var off = await c.PutAsJsonAsync($"/api/v1/locations/{main.Id}", new StockLocationInput { Code = main.Code, Name = main.Name, Active = false });
         Assert.Equal(HttpStatusCode.BadRequest, off.StatusCode);
     }
 
@@ -47,19 +47,19 @@ public class StockLocationTests(PiranhaCommerceFactory factory) : IClassFixture<
         var created = await NewLocation(c);
         Assert.Equal(created.Code, created.Code.ToUpperInvariant());
 
-        var duplicate = await c.PostAsJsonAsync("/api/v1/stock-locations",
+        var duplicate = await c.PostAsJsonAsync("/api/v1/locations",
             new StockLocationInput { Code = created.Code.ToLowerInvariant(), Name = "Again" });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
 
-        var bad = await c.PostAsJsonAsync("/api/v1/stock-locations", new StockLocationInput { Code = "no spaces!", Name = "x" });
+        var bad = await c.PostAsJsonAsync("/api/v1/locations", new StockLocationInput { Code = "no spaces!", Name = "x" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
 
-        var renamed = await c.PutAsJsonAsync($"/api/v1/stock-locations/{created.Id}", new StockLocationInput { Code = "IGNORED", Name = "Renamed" });
+        var renamed = await c.PutAsJsonAsync($"/api/v1/locations/{created.Id}", new StockLocationInput { Code = "IGNORED", Name = "Renamed" });
         var dto = (await renamed.Content.ReadFromJsonAsync<StockLocationDto>())!;
         Assert.Equal("Renamed", dto.Name);
         Assert.Equal(created.Code, dto.Code); // the code never changes
 
-        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/stock-locations/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/locations/{Guid.NewGuid()}")).StatusCode);
     }
 
     [Fact]
@@ -156,9 +156,9 @@ public class StockLocationTests(PiranhaCommerceFactory factory) : IClassFixture<
         var (email, password) = await factory.CreateReadOnlyUserAsync();
         var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
 
-        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/stock-locations")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/locations")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/stock/negative")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await reader.PostAsJsonAsync("/api/v1/stock-locations", new StockLocationInput { Code = "X" + Tag(), Name = "n" })).StatusCode);
+            (await reader.PostAsJsonAsync("/api/v1/locations", new StockLocationInput { Code = "X" + Tag(), Name = "n" })).StatusCode);
     }
 }

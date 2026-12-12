@@ -92,9 +92,9 @@ public class AuditTests(PiranhaCommerceFactory factory) : IClassFixture<PiranhaC
         Assert.Equal([AuditAction.Created, AuditAction.Deleted], (await Log(c, "Category", cat.Id)).Select(e => e.Action));
 
         var starts = DateTimeOffset.UtcNow.AddDays(1);
-        var sale = (await (await c.PostAsJsonAsync("/api/v1/sales", new PiranhaCommerce.Ecommerce.SaleInput { Name = "Sale " + Tag(), StartsUtc = starts, EndsUtc = starts.AddDays(2), Percent = 10m }, Json)).Content.ReadFromJsonAsync<PiranhaCommerce.Ecommerce.SaleDto>(Json))!;
-        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/sales/{sale.Id}", new PiranhaCommerce.Ecommerce.SaleInput { Name = sale.Name, StartsUtc = starts, EndsUtc = starts.AddDays(2), Percent = 25m }, Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/v1/sales/{sale.Id}")).StatusCode);
+        var sale = (await (await c.PostAsJsonAsync("/api/v1/promotions/sales", new PiranhaCommerce.Ecommerce.SaleInput { Name = "Sale " + Tag(), StartsUtc = starts, EndsUtc = starts.AddDays(2), Percent = 10m }, Json)).Content.ReadFromJsonAsync<PiranhaCommerce.Ecommerce.SaleDto>(Json))!;
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/promotions/sales/{sale.Id}", new PiranhaCommerce.Ecommerce.SaleInput { Name = sale.Name, StartsUtc = starts, EndsUtc = starts.AddDays(2), Percent = 25m }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/v1/promotions/sales/{sale.Id}")).StatusCode);
         var log = await Log(c, "Sale", sale.Id);
         Assert.Equal([AuditAction.Created, AuditAction.Updated, AuditAction.Deleted], log.Select(e => e.Action));
         Assert.Contains(log[1].Changes, ch => ch is { Property: "Percent", From: "10", To: "25" });

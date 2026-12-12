@@ -139,7 +139,7 @@ public class CustomerGroupTests(PiranhaCommerceFactory factory) : IClassFixture<
         var staff = await factory.CreateAuthenticatedApiClientAsync();
         var group = await NewGroup(staff);
         var code = "GRP" + Tag().ToUpperInvariant();
-        var created = await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10, CustomerGroupId = group.Id }, Json);
+        var created = await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10, CustomerGroupId = group.Id }, Json);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var promo = await Read<PromotionDto>(created);
         Assert.Equal((group.Id, group.Name), (promo.CustomerGroupId, promo.CustomerGroupName));
@@ -173,7 +173,7 @@ public class CustomerGroupTests(PiranhaCommerceFactory factory) : IClassFixture<
         var staff = await factory.CreateAuthenticatedApiClientAsync();
         var group = await NewGroup(staff);
         var code = "GRP" + Tag().ToUpperInvariant();
-        var promo = await Read<PromotionDto>(await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Amount, Value = 5, CustomerGroupId = group.Id }, Json));
+        var promo = await Read<PromotionDto>(await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = code, Kind = PromotionKind.Amount, Value = 5, CustomerGroupId = group.Id }, Json));
 
         var (shopper, customerId, product) = await Shopper(staff);
         await Add(staff, group.Id, customerId);
@@ -186,16 +186,16 @@ public class CustomerGroupTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.NotNull(quote.PromotionProblem);
         var checkout = await shopper.PostAsJsonAsync($"/api/v1/storefront/baskets/{basket.Id}/checkout", Checkout());
         Assert.Equal(HttpStatusCode.Conflict, checkout.StatusCode);
-        Assert.Equal(0, (await Read<PromotionDto>(await staff.GetAsync($"/api/v1/promotions/{promo.Id}"))).Redeemed); // nothing was used up
+        Assert.Equal(0, (await Read<PromotionDto>(await staff.GetAsync($"/api/v1/promotions/codes/{promo.Id}"))).Redeemed); // nothing was used up
 
         var blocked = await staff.DeleteAsync($"/api/v1/customer-groups/{group.Id}");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync($"/api/v1/customer-groups/{group.Id}")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await staff.DeleteAsync($"/api/v1/promotions/{promo.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.DeleteAsync($"/api/v1/promotions/codes/{promo.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await staff.DeleteAsync($"/api/v1/customer-groups/{group.Id}")).StatusCode);
 
-        var unknownGroup = await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = "GRP" + Tag(), Kind = PromotionKind.Amount, Value = 1, CustomerGroupId = Guid.NewGuid() }, Json);
+        var unknownGroup = await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = "GRP" + Tag(), Kind = PromotionKind.Amount, Value = 1, CustomerGroupId = Guid.NewGuid() }, Json);
         Assert.Equal(HttpStatusCode.BadRequest, unknownGroup.StatusCode);
     }
 }

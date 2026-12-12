@@ -110,8 +110,8 @@ Stock is held per **location**: a warehouse, a shop, a van. A default location a
 Locations form a **tree** with the default one at the top (admin: Business > Locations), so a business can group them as it is organised: stores inside regions, or an online shop and several warehouses side by side.
 
 - Each location, the top one included, either **holds stock** or only groups others. Adjustments and transfers are refused at one that does not hold stock.
-- A location can have a **postcode** (a UK one, tidied to `NR1 3QN` form; a typo is refused). It is only used by the [nearest rule](#nearest-to-the-customer). `POST` and `PUT /stock-locations` take `postcode`: left out it is unchanged, empty it is cleared.
-- `POST` and `PUT /stock-locations` take `parentId` and `holdsStock`. Leave them out and a new location goes under the top one and holds stock; an update leaves them as they were.
+- A location can have a **postcode** (a UK one, tidied to `NR1 3QN` form; a typo is refused). It is only used by the [nearest rule](#nearest-to-the-customer). `POST` and `PUT /locations` take `postcode`: left out it is unchanged, empty it is cleared.
+- `POST` and `PUT /locations` take `parentId` and `holdsStock`. Leave them out and a new location goes under the top one and holds stock; an update leaves them as they were.
 - **Holds stock** cannot be turned off while the location still has stock, or has a transfer on the way to or from it.
 - A location cannot be moved inside itself or anything inside it, and the top one cannot be moved or deactivated. To deactivate a location, first deactivate or move those inside it.
 - A location that [supplies online orders](#locations-that-supply-online-orders), or still has orders waiting to be sent, stays active and keeps holding stock.

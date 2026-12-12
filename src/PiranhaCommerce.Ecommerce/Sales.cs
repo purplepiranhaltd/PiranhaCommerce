@@ -283,13 +283,13 @@ internal sealed class SaleEndpoints : IApiEndpointContributor
 {
     public void MapEndpoints(IEndpointRouteBuilder api)
     {
-        var sales = api.MapGroup("/sales").WithTags("Sales").RequirePermission(Permissions.CatalogView);
+        var sales = api.MapGroup("/promotions/sales").WithTags("Sales").RequirePermission(Permissions.CatalogView);
         sales.MapGet("/", async (SaleStatus? status, ISaleService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(status, ct)));
         sales.MapGet("/{id:guid}", async (Guid id, ISaleService svc, CancellationToken ct) => await svc.GetAsync(id, ct) is { } s ? Results.Ok(s) : Results.NotFound());
         sales.MapPost("/", async (SaleInput input, ISaleService svc, CancellationToken ct) =>
         {
             var created = await svc.CreateAsync(input, ct);
-            return Results.Created($"/api/v1/sales/{created.Id}", created);
+            return Results.Created($"/api/v1/promotions/sales/{created.Id}", created);
         }).RequirePermission(Permissions.PricesManage);
         sales.MapPut("/{id:guid}", async (Guid id, SaleInput input, ISaleService svc, CancellationToken ct) =>
             await svc.UpdateAsync(id, input, ct) is { } s ? Results.Ok(s) : Results.NotFound()).RequirePermission(Permissions.PricesManage);

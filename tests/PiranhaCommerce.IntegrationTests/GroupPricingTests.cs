@@ -144,7 +144,7 @@ public class GroupPricingTests(PiranhaCommerceFactory factory) : IClassFixture<P
         Assert.Equal(80m, (await Read<BasketDto>(await shopper.GetAsync($"/api/v1/storefront/baskets/{basket.Id}"))).Subtotal);
 
         var code = "PC" + Tag();
-        await staff.PostAsJsonAsync("/api/v1/promotions", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10 }, Json);
+        await staff.PostAsJsonAsync("/api/v1/promotions/codes", new PromotionInput { Code = code, Kind = PromotionKind.Percent, Value = 10 }, Json);
         Assert.Equal(HttpStatusCode.OK, (await shopper.PostAsJsonAsync($"/api/v1/storefront/baskets/{basket.Id}/promo", new CodeInput { Code = code })).StatusCode);
         var quote = await Read<QuoteDto>(await shopper.PostAsJsonAsync($"/api/v1/storefront/baskets/{basket.Id}/quote", new QuoteInput { CountryCode = "GB" }));
         Assert.Equal((80m, 8m), (quote.Subtotal, quote.DiscountTotal)); // 10% of the group price, not of 100

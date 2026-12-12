@@ -96,8 +96,8 @@ public class LocationRoleTests(PiranhaCommerceFactory factory) : IClassFixture<P
         Assert.Equal(HttpStatusCode.Forbidden, (await Adjust(other.Id)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/products/{product.Id}")).StatusCode); // implied by adjusting stock
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/customers")).StatusCode);        // listed, but not implied
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/v1/stock-locations", new StockLocationInput { Code = "N" + Tag(), Name = "New" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"/api/v1/stock-locations/{other.Id}", new StockLocationInput { Code = other.Code, Name = other.Name, ParentId = shop.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/v1/locations", new StockLocationInput { Code = "N" + Tag(), Name = "New" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"/api/v1/locations/{other.Id}", new StockLocationInput { Code = other.Code, Name = other.Name, ParentId = shop.Id })).StatusCode);
     }
 
     [Fact]

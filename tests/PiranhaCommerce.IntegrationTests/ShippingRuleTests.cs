@@ -186,7 +186,7 @@ public class ShippingRuleTests(ShippingRuleTests.RuleFactory factory) : IClassFi
 
         // 24.00 less a 25% code is 18.00: under the minimum.
         var code = "RULE" + Tag().ToUpperInvariant();
-        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/v1/discounts",
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/v1/promotions/discounts",
             new DiscountRuleInput { Name = "Rule test " + code, Code = code, Kind = DiscountKind.PercentOff, Value = 25m, AllProducts = true }, Json)).StatusCode);
         var discounted = await Basket(c, p, 2);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/v1/baskets/{discounted.Id}/promo", new CodeInput { Code = code })).StatusCode);
