@@ -6,7 +6,7 @@ PiranhaCommerce is built to be extended. One shared database model, a REST API f
 
 ## Status
 
-**Alpha (0.1).** The core is built and tested (catalogue, customers, baskets and orders, prices and discounts, shipping, payments through Stripe, email, webhooks, audit, staff roles and API keys, two-factor sign-in), but the packages are not published yet and details may still change. The [documentation](docs/public/index.md) describes what exists today.
+**Alpha (0.1).** The core is built and tested (catalogue, customers, baskets and orders, prices and discounts, shipping, payments through Stripe, email, webhooks, audit, staff roles and API keys, two-factor sign-in), and the packages are published to nuget.org as prereleases; details may still change between them. The [documentation](docs/public/index.md) describes what exists today.
 
 ## Licence and contributing
 
@@ -58,6 +58,10 @@ The documentation covers installation, your first store, configuration, every fe
 | `PiranhaCommerce.Email.Mailjet` | Sends email with templates you design in Mailjet. Use it instead of SMTP. |
 | `PiranhaCommerce.Email.Outbox` | Stores email and sends it in the background with retries. Optional; add it after your email plugin. |
 | `PiranhaCommerce.Email.Outbox.Admin` | The Failed emails page, with Send again. |
+| `PiranhaCommerce.Shipping.Manual` | Shipping priced from your own table of rates. Without it (or a carrier package), shipping methods cannot be priced. |
+| `PiranhaCommerce.Shipping.Manual.Admin` | The page for setting a method's manual rates. |
+| `PiranhaCommerce.Tax.Manual` | Tax from your own table of rates per tax class and country. An online shop needs exactly one tax provider: this, or one of your own. |
+| `PiranhaCommerce.Tax.Manual.Admin` | The page for setting those rates. |
 | `PiranhaCommerce.Payments.Stripe` | Card payments through Stripe Checkout, refunds and disputes. Inert until its keys are set. |
 
 ## Run the sample
