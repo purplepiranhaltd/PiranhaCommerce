@@ -34,6 +34,8 @@
     <Project Path="src/PiranhaCommerce.Payments.Stripe/PiranhaCommerce.Payments.Stripe.csproj" />
     <Project Path="src/PiranhaCommerce.Shipping.Manual/PiranhaCommerce.Shipping.Manual.csproj" />
     <Project Path="src/PiranhaCommerce.Shipping.Manual.Admin/PiranhaCommerce.Shipping.Manual.Admin.csproj" />
+    <Project Path="src/PiranhaCommerce.Tax.Manual/PiranhaCommerce.Tax.Manual.csproj" />
+    <Project Path="src/PiranhaCommerce.Tax.Manual.Admin/PiranhaCommerce.Tax.Manual.Admin.csproj" />
     <Project Path="src/PiranhaCommerce.Storage.LocalDisk/PiranhaCommerce.Storage.LocalDisk.csproj" />
     <Project Path="src/PiranhaCommerce.Storage.AzureBlob/PiranhaCommerce.Storage.AzureBlob.csproj" />
     <Project Path="src/PiranhaCommerce.Imaging.Skia/PiranhaCommerce.Imaging.Skia.csproj" />

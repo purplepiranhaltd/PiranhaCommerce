@@ -255,6 +255,9 @@ public sealed class EcommerceOptions
     [Range(1, 60)]
     public int ShippingQuoteTimeoutSeconds { get; set; } = 10;
 
+    /// <summary>How long the tax provider is waited for before the quote or order is refused.</summary>
+    public int TaxQuoteTimeoutSeconds { get; set; } = 10;
+
     /// <summary>
     /// Whether a shopper who is not signed in may place an order (<c>POST /storefront/guest/baskets/{id}/checkout</c>). When false they can still
     /// build a basket and sign in or register to check out (the basket is merged or claimed). On by default.

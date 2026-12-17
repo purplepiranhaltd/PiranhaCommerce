@@ -140,40 +140,21 @@ internal sealed class EcommerceApiEndpoints : IApiEndpointContributor
 
         var classes = api.MapGroup("/tax-classes").WithTags("Tax").RequirePermission(Permissions.Access);
 
-        classes.MapGet("/", async (ITaxService svc, CancellationToken ct) => Results.Ok(await svc.ListClassesAsync(ct)));
+        classes.MapGet("/", async (ITaxClassService svc, CancellationToken ct) => Results.Ok(await svc.ListClassesAsync(ct)));
 
-        classes.MapPost("/", async (TaxClassInput input, ITaxService svc, CancellationToken ct) =>
+        classes.MapPost("/", async (TaxClassInput input, ITaxClassService svc, CancellationToken ct) =>
             {
                 var c = await svc.CreateClassAsync(input, ct);
                 return Results.Created($"/api/v1/tax-classes/{c.Id}", c);
             })
             .RequirePermission(Permissions.SettingsManage);
 
-        classes.MapPut("/{id:guid}", async (Guid id, TaxClassInput input, ITaxService svc, CancellationToken ct) =>
+        classes.MapPut("/{id:guid}", async (Guid id, TaxClassInput input, ITaxClassService svc, CancellationToken ct) =>
                 await svc.UpdateClassAsync(id, input, ct) is { } c ? Results.Ok(c) : Results.NotFound())
             .RequirePermission(Permissions.SettingsManage);
 
-        classes.MapDelete("/{id:guid}", async (Guid id, ITaxService svc, CancellationToken ct) =>
+        classes.MapDelete("/{id:guid}", async (Guid id, ITaxClassService svc, CancellationToken ct) =>
                 await svc.DeleteClassAsync(id, ct) ? Results.NoContent() : Results.NotFound())
-            .RequirePermission(Permissions.SettingsManage);
-
-        var tax = api.MapGroup("/tax-rules").WithTags("Tax").RequirePermission(Permissions.Access);
-
-        tax.MapGet("/", async (ITaxService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
-
-        tax.MapPost("/", async (TaxRuleInput input, ITaxService svc, CancellationToken ct) =>
-            {
-                var r = await svc.CreateAsync(input, ct);
-                return Results.Created($"/api/v1/tax-rules/{r.Id}", r);
-            })
-            .RequirePermission(Permissions.SettingsManage);
-
-        tax.MapPut("/{id:guid}", async (Guid id, TaxRuleInput input, ITaxService svc, CancellationToken ct) =>
-                await svc.UpdateAsync(id, input, ct) is { } r ? Results.Ok(r) : Results.NotFound())
-            .RequirePermission(Permissions.SettingsManage);
-
-        tax.MapDelete("/{id:guid}", async (Guid id, ITaxService svc, CancellationToken ct) =>
-                await svc.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound())
             .RequirePermission(Permissions.SettingsManage);
 
         var supply = api.MapGroup("/online-supply").WithTags("Online supply").RequirePermission(Permissions.Access);

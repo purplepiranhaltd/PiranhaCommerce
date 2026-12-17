@@ -3128,43 +3128,6 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("PiranhaCommerce.Ecommerce.TaxRule", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CountryCode")
-                        .IsRequired()
-                        .HasMaxLength(2)
-                        .HasColumnType("character varying(2)");
-
-                    b.Property<DateTimeOffset>("CreatedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<decimal>("Rate")
-                        .HasPrecision(9, 4)
-                        .HasColumnType("numeric(9,4)");
-
-                    b.Property<Guid>("TaxClassId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset?>("UpdatedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TaxClassId", "CountryCode")
-                        .IsUnique();
-
-                    b.ToTable("TaxRule", "ecom");
-                });
-
             modelBuilder.Entity("PiranhaCommerce.Ecommerce.UnreconciledPayment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3442,6 +3405,43 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                     b.HasIndex("ShippingMethodId", "CountryCode");
 
                     b.ToTable("ShippingRate", "ecom");
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Tax.Manual.TaxRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CountryCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)");
+
+                    b.Property<Guid>("TaxClassId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaxClassId", "CountryCode")
+                        .IsUnique();
+
+                    b.ToTable("TaxRule", "ecom");
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Webhooks.WebhookDelivery", b =>
@@ -4495,15 +4495,6 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("PiranhaCommerce.Ecommerce.TaxRule", b =>
-                {
-                    b.HasOne("PiranhaCommerce.Ecommerce.TaxClass", null)
-                        .WithMany()
-                        .HasForeignKey("TaxClassId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("PiranhaCommerce.Ecommerce.VoucherEntry", b =>
                 {
                     b.HasOne("PiranhaCommerce.Ecommerce.GiftVoucher", null)
@@ -4549,6 +4540,15 @@ namespace PiranhaCommerce.Web.Migrations.PostgreSql.Migrations
                         .WithMany()
                         .HasForeignKey("ZoneId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("PiranhaCommerce.Tax.Manual.TaxRule", b =>
+                {
+                    b.HasOne("PiranhaCommerce.Ecommerce.TaxClass", null)
+                        .WithMany()
+                        .HasForeignKey("TaxClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PiranhaCommerce.Webhooks.WebhookDelivery", b =>

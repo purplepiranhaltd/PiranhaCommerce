@@ -48,7 +48,7 @@ public interface IOrderService
 internal sealed partial class OrderService(
     PiranhaCommerceDbContext db, IStockService stock, ICustomerService customers, IOptions<EcommerceOptions> options,
     IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules, IEnumerable<IShippingRateProvider> shippingProviders,
-    IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
+    IEnumerable<ITaxProvider> taxProviders, IBasketService baskets, IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
     public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false)
     {
@@ -182,6 +182,14 @@ internal sealed partial class OrderService(
             shippingPreparedFor = chosen;
         }
 
+        // The tax provider's preparation, also outside the transaction: it is asked about the same sale a quote would describe.
+        var tax = TaxProviders.Single(taxProviders);
+        var taxAsked = await ((BasketService)baskets).TaxRequestAsync(basketId, input.CustomerId,
+            new QuoteInput { ShippingMethodId = input.ShippingMethodId, CountryCode = input.ShippingAddress!.CountryCode.Trim().ToUpperInvariant(), PostalCode = input.ShippingAddress.PostalCode },
+            new BasketService.Prepared(shippingPrepared), ct);
+        var taxPrepared = taxAsked is null ? null
+            : await TaxProviders.PrepareAsync(tax, taxAsked, TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)), logger, ct);
+
         var strategy = db.Database.CreateExecutionStrategy();
         try
         {
@@ -271,10 +279,13 @@ internal sealed partial class OrderService(
                             ?? throw new PiranhaCommerceValidationException(nameof(CheckoutInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
                     }
 
-                    var (rules, defaultClass) = await TaxLookup.LoadAsync(db, token);
-                    var classes = await TaxLookup.ClassesAsync(db, productIdsInBasket, token);
-                    var calc = OrderPricing.Calculate(
-                        lines.Select(l => (l.Price * l.Quantity, classes.GetValueOrDefault(l.Id))).ToList(), discount, method, rules, defaultClass, country, shippingPrice, plan.LineDiscounts, plan.FreeShipping);
+                    var sale = OrderPricing.Price(lines.Select(l => l.Price * l.Quantity).ToList(), discount, method, shippingPrice, plan.LineDiscounts, plan.FreeShipping);
+                    var (taxRequest, taxOrder) = await TaxLookup.RequestAsync(db, country, input.ShippingAddress.PostalCode, currency, buyer,
+                        lines.Select(l => (l.Id, l.Quantity)).ToList(), sale, token);
+                    // What was prepared belongs to the sale it was asked about; if that has changed since, the buyer starts again.
+                    if (taxPrepared is not null and not TaxProviders.Failed && !taxAsked!.SameSaleAs(taxRequest))
+                        throw new PiranhaCommerceConflictException("The basket or its prices changed while the order was being placed. Try again.");
+                    var calc = OrderPricing.Total(sale, TaxLookup.Restore(await TaxProviders.CalculateAsync(tax, taxRequest, taxPrepared, logger, token), taxOrder));
 
                     // 3. Next order number. The UPDATE takes the counter row's lock, which is held to commit, so numbers are never shared.
                     await db.Set<OrderCounter>().Where(c => c.Id == 1)

@@ -225,7 +225,7 @@ public partial class StaffAdminPermissionTests(PiranhaCommerceFactory factory) :
         "IGroupPricingService", "IOrderService", "IPaymentService", "IPriceBreakService", "IProductImageService", "IProductListingService", "IProductRelationService",
         "IProductService", "IProductVariantService", "IPromotionService", "IReportService", "IReturnRequestService", "IReviewPhotoService", "IReviewService",
         "ISaleService", "IShippingCarrierService", "IShippingService", "IShippingZoneService", "ISpecificationService", "IStaffLocationService", "IStockAlertService",
-        "IStockLocationService", "IStockService", "IStockTransferService", "ITagService", "ITaxService", "IUnreconciledPaymentService", "IVoucherService",
+        "IStockLocationService", "IStockService", "IStockTransferService", "ITagService", "ITaxClassService", "ITaxRateService", "IUnreconciledPaymentService", "IVoucherService",
         "IWarrantyService", "IStaffAdminService", "IStaffSecurityService", "IApiKeyService", "IWebhookDispatcher", "IWebhookService", "IWishlistService", "IAuditService",
     ];
 

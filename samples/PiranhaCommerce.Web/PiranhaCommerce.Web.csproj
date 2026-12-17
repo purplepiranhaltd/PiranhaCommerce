@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <!-- Required for any host of PiranhaCommerce.Admin (Blazor Interactive Server): without it the host does not get
@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\PiranhaCommerce.Ecommerce\PiranhaCommerce.Ecommerce.csproj" />
     <ProjectReference Include="..\..\src\PiranhaCommerce.Payments.Stripe\PiranhaCommerce.Payments.Stripe.csproj" />
     <ProjectReference Include="..\..\src\PiranhaCommerce.Shipping.Manual.Admin\PiranhaCommerce.Shipping.Manual.Admin.csproj" />
+    <ProjectReference Include="..\..\src\PiranhaCommerce.Tax.Manual.Admin\PiranhaCommerce.Tax.Manual.Admin.csproj" />
     <ProjectReference Include="..\..\src\PiranhaCommerce.Customers.SocialSignIn\PiranhaCommerce.Customers.SocialSignIn.csproj" />
     <ProjectReference Include="..\..\src\PiranhaCommerce.Customers.SocialSignIn.Admin\PiranhaCommerce.Customers.SocialSignIn.Admin.csproj" />
     <ProjectReference Include="..\..\src\PiranhaCommerce.Email.Mailjet\PiranhaCommerce.Email.Mailjet.csproj" />

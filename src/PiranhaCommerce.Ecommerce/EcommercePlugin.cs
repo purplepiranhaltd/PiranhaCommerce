@@ -95,7 +95,8 @@ public sealed class EcommercePlugin : IPiranhaCommercePlugin
         services.AddScoped<PiranhaCommerce.Customers.ICustomerDataContributor, WishlistCustomerData>();
         services.AddScoped<IShippingCarrierService, ShippingCarrierService>();
         services.AddSingleton<IApiEndpointContributor, ShippingZoneAndCarrierEndpoints>();
-        services.AddScoped<ITaxService, TaxService>();
+        services.AddScoped<ITaxClassService, TaxClassService>();
+        services.AddHostedService<TaxProviderCheck>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddSingleton<IPaymentProvider, ManualPaymentProvider>();
     }

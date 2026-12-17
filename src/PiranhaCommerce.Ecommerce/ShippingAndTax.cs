@@ -41,8 +41,8 @@ public class ShippingMethod : AuditableEntity
 }
 
 /// <summary>
-/// A kind of goods taxed alike (Standard, Reduced, Zero ...). Each product has one (the default class when none is chosen) and
-/// each <see cref="TaxRule"/> belongs to one, so the same country can charge different rates on different goods.
+/// A kind of goods taxed alike (Standard, Reduced, Zero ...). Each product has one (the default class when none is chosen), and the
+/// shop's <see cref="ITaxProvider"/> decides what each class is charged, so the same country can charge different rates on different goods.
 /// </summary>
 [Audited]
 public class TaxClass : AuditableEntity
@@ -55,25 +55,8 @@ public class TaxClass : AuditableEntity
 
 public static class TaxClasses
 {
-    /// <summary>The "Standard" class every store starts with (and every tax rule created before classes existed belongs to).</summary>
+    /// <summary>The "Standard" class every store starts with (and every tax rule created before classes existed belongs to, in the manual tax package).</summary>
     public static readonly Guid StandardId = new("00000000-0000-0000-0000-0000000000a1");
-}
-
-/// <summary>
-/// Tax charged on top of the price (prices are tax-exclusive) for one <see cref="TaxClass"/>, by the country the order ships to.
-/// <see cref="CountryCode"/> "*" is the fallback for countries without a rule of their own for that class. A class with no rule
-/// for the country (and no fallback) is not taxed there.
-/// </summary>
-[Audited]
-public class TaxRule : AuditableEntity
-{
-    public const string Fallback = "*";
-
-    public Guid TaxClassId { get; set; } = TaxClasses.StandardId;
-    public required string CountryCode { get; set; }
-    public required string Name { get; set; }
-    /// <summary>Percent, e.g. 20 for 20%.</summary>
-    public decimal Rate { get; set; }
 }
 
 /// <summary>
@@ -171,18 +154,6 @@ public sealed class TaxClassInput
 
 public sealed record TaxClassDto(Guid Id, string Name, bool IsDefault);
 
-public sealed class TaxRuleInput
-{
-    /// <summary>The class the rule is for. Empty means the default class.</summary>
-    public Guid? TaxClassId { get; set; }
-    [Required, RegularExpression(@"^(\*|[A-Za-z]{2})$", ErrorMessage = "Use a two-letter country code such as GB, or * for every other country.")]
-    public string CountryCode { get; set; } = "";
-    [Required, StringLength(50, MinimumLength = 1)] public string Name { get; set; } = "";
-    [Range(0, 100)] public decimal Rate { get; set; }
-}
-
-public sealed record TaxRuleDto(Guid Id, string CountryCode, string Name, decimal Rate, Guid TaxClassId, string? TaxClassName);
-
 /// <summary>One line of the tax summary: how much tax at which named rate.</summary>
 public sealed record TaxLineDto(string Name, decimal Rate, decimal Amount);
 
@@ -219,7 +190,7 @@ public static class OrderPricing
 
     /// <summary>
     /// What the buyer pays for the goods after every discount: the figure shipping is priced on (rates by basket value, "free over").
-    /// Worked out exactly as <see cref="Calculate"/> does, so a provider is asked about the same amount the order then shows.
+    /// Worked out exactly as <see cref="Price"/> does, so a provider is asked about the same amount the order then shows.
     /// </summary>
     public static decimal GoodsAfterDiscount(IReadOnlyList<decimal> lineTotals, decimal discount, IReadOnlyList<decimal>? ruleShares = null)
     {
@@ -229,57 +200,47 @@ public static class OrderPricing
     }
 
     /// <summary>
-    /// Every money figure of an order, worked out in one place so the quote and checkout can never disagree:
-    /// the discount is shared across the lines, shipping is priced on the goods AFTER the discount (so "free over 50" means what the
-    /// shopper actually pays for goods), then tax is charged per line on its discounted price, and on shipping, each rounded to the
-    /// penny on its own (the way an invoice adds up). The discount never reduces shipping or tax directly.
+    /// The money figures before tax, worked out in one place so the quote and checkout can never disagree: the discount is shared
+    /// across the lines, and shipping is priced on the goods AFTER the discount (so "free over 50" means what the shopper actually
+    /// pays for goods). The discount never reduces shipping directly.
     /// </summary>
-    /// <param name="lines">Each line's total and its product's tax class (null means the default class).</param>
     /// <param name="discount">What the promo code takes off the goods; limited here to the goods total.</param>
-    public static TaxCalculation Calculate(
-        IReadOnlyList<(decimal LineTotal, Guid? TaxClassId)> lines, decimal discount, ShippingMethod? method,
-        IReadOnlyList<TaxRule> rules, Guid defaultClassId, string countryCode, decimal? shippingPrice = null,
-        IReadOnlyList<decimal>? ruleShares = null, bool freeShipping = false)
+    public static PricedSale Price(
+        IReadOnlyList<decimal> lineTotals, decimal discount, ShippingMethod? method,
+        decimal? shippingPrice = null, IReadOnlyList<decimal>? ruleShares = null, bool freeShipping = false)
     {
-        static decimal Round(decimal v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
-        TaxedAmount Apply(decimal net, Guid classId)
-        {
-            var rule = RuleFor(rules, classId, countryCode);
-            return rule is null ? new TaxedAmount(0m, null, 0m) : new TaxedAmount(Round(net * rule.Rate / 100m), rule.Name, rule.Rate);
-        }
-
         // Discount rules come off first (already shared across the lines); the promo code then takes its share of what is left.
-        var first = ruleShares ?? new decimal[lines.Count];
-        var promo = PromotionRules.Allocate(lines.Select((l, i) => l.LineTotal - first[i]).ToList(), discount);
-        var shares = first.Select((s, i) => s + promo[i]).ToArray();
-        var goodsAfterDiscount = lines.Sum(l => l.LineTotal) - shares.Sum();
+        var first = ruleShares ?? new decimal[lineTotals.Count];
+        var promo = PromotionRules.Allocate(lineTotals.Select((l, i) => l - first[i]).ToList(), discount);
+        var shares = lineTotals.Select((_, i) => first[i] + promo[i]).ToList();
+        var goodsAfterDiscount = lineTotals.Sum() - shares.Sum();
         var shipping = freeShipping ? 0m : ShippingFor(method, goodsAfterDiscount, shippingPrice);
+        return new PricedSale(lineTotals.Select((l, i) => l - shares[i]).ToList(), shipping, shares);
+    }
 
-        var perLine = lines.Select((l, i) => Apply(l.LineTotal - shares[i], l.TaxClassId ?? defaultClassId)).ToList();
-        var forShipping = Apply(shipping, defaultClassId);
-        var tax = perLine.Sum(l => l.Amount) + forShipping.Amount;
-
-        var breakdown = perLine.Append(forShipping).Where(t => t.Name is not null)
+    /// <summary>
+    /// The totals once the tax provider has answered. Tax is charged per line on its discounted price, and on shipping, each rounded
+    /// to the penny on its own (the way an invoice adds up).
+    /// </summary>
+    public static TaxCalculation Total(PricedSale sale, TaxResult result)
+    {
+        var tax = result.Lines.Sum(l => l.Amount) + result.Shipping.Amount;
+        var breakdown = result.Lines.Append(result.Shipping).Where(t => t.Name is not null)
             .GroupBy(t => (Name: t.Name!, t.Rate))
             .Select(g => new TaxLineDto(g.Key.Name, g.Key.Rate, g.Sum(t => t.Amount)))
             .OrderByDescending(t => t.Rate).ThenBy(t => t.Name).ToList();
         var (name, rate) = breakdown.Count switch { 0 => ((string?)null, 0m), 1 => (breakdown[0].Name, breakdown[0].Rate), _ => ("Tax", 0m) };
-        return new TaxCalculation(perLine, forShipping, tax, goodsAfterDiscount + shipping + tax, name, rate, breakdown, shipping, shares.Sum(), shares);
+        return new TaxCalculation(result.Lines, result.Shipping, tax, sale.LineAmounts.Sum() + sale.Shipping + tax, name, rate, breakdown,
+            sale.Shipping, sale.LineDiscounts.Sum(), sale.LineDiscounts);
     }
 
-    /// <summary>A price with tax added at a rate, rounded to the penny (for showing a unit price; charges are worked out per line by <see cref="Calculate"/>).</summary>
+    /// <summary>A price with tax added at a rate, rounded to the penny (for showing a unit price; charges come from the tax provider).</summary>
     public static decimal IncludingTax(decimal price, decimal ratePercent) => price + Math.Round(price * ratePercent / 100m, 2, MidpointRounding.AwayFromZero);
-
-    /// <summary>The class's rule for the country, else its fallback rule, else none (not taxed).</summary>
-    public static TaxRule? RuleFor(IEnumerable<TaxRule> rules, Guid taxClassId, string countryCode)
-    {
-        var list = rules.Where(r => r.TaxClassId == taxClassId).ToList();
-        return list.FirstOrDefault(r => string.Equals(r.CountryCode, countryCode, StringComparison.OrdinalIgnoreCase))
-               ?? list.FirstOrDefault(r => r.CountryCode == TaxRule.Fallback);
-    }
 }
 
-public sealed record TaxedAmount(decimal Amount, string? Name, decimal Rate);
+/// <param name="LineAmounts">Each line after its share of the discounts.</param>
+/// <param name="LineDiscounts">What the discounts took off each line.</param>
+public sealed record PricedSale(IReadOnlyList<decimal> LineAmounts, decimal Shipping, IReadOnlyList<decimal> LineDiscounts);
 
 /// <param name="Lines">Tax per line, in the order the lines were given.</param>
 public sealed record TaxCalculation(
@@ -288,17 +249,40 @@ public sealed record TaxCalculation(
 
 internal static class TaxLookup
 {
-    public static async Task<(List<TaxRule> Rules, Guid DefaultClassId)> LoadAsync(PiranhaCommerceDbContext db, CancellationToken ct)
+    public static async Task<Guid> DefaultClassAsync(PiranhaCommerceDbContext db, CancellationToken ct)
     {
-        var rules = await db.Set<TaxRule>().AsNoTracking().ToListAsync(ct);
         var def = await db.Set<TaxClass>().AsNoTracking().Where(c => c.IsDefault).OrderBy(c => c.Id).Select(c => c.Id).FirstOrDefaultAsync(ct);
-        return (rules, def == Guid.Empty ? TaxClasses.StandardId : def);
+        return def == Guid.Empty ? TaxClasses.StandardId : def;
     }
 
     /// <summary>The tax class set on each product's online listing (missing or null: the default class).</summary>
     public static async Task<Dictionary<Guid, Guid?>> ClassesAsync(PiranhaCommerceDbContext db, IReadOnlyCollection<Guid> productIds, CancellationToken ct)
         => (await db.Set<ProductListing>().AsNoTracking().Where(l => productIds.Contains(l.ProductId))
             .Select(l => new { l.ProductId, l.TaxClassId }).ToListAsync(ct)).ToDictionary(l => l.ProductId, l => l.TaxClassId);
+
+    /// <summary>
+    /// The question for the tax provider. Its lines are ordered by product; <paramref name="order"/> says which of the given lines each one is,
+    /// so the answer can be put back.
+    /// </summary>
+    public static async Task<(TaxRequest Request, int[] Order)> RequestAsync(PiranhaCommerceDbContext db, string countryCode, string? postalCode, string currency,
+        Guid? customerId, IReadOnlyList<(Guid ProductId, int Quantity)> lines, PricedSale sale, CancellationToken ct)
+    {
+        var def = await DefaultClassAsync(db, ct);
+        var classes = await ClassesAsync(db, lines.Select(l => l.ProductId).ToList(), ct);
+        var order = Enumerable.Range(0, lines.Count).OrderBy(i => lines[i].ProductId).ToArray();
+        var request = new TaxRequest(countryCode.Trim().ToUpperInvariant(), string.IsNullOrWhiteSpace(postalCode) ? null : postalCode.Trim(), currency.ToUpperInvariant(), customerId,
+            order.Select(i => new TaxRequestLine(lines[i].ProductId, lines[i].Quantity, classes.GetValueOrDefault(lines[i].ProductId) ?? def, sale.LineAmounts[i])).ToList(),
+            sale.Shipping, def);
+        return (request, order);
+    }
+
+    /// <summary>The provider's answer with its lines back in the order the sale has them.</summary>
+    public static TaxResult Restore(TaxResult result, int[] order)
+    {
+        var lines = new TaxedAmount[order.Length];
+        for (var i = 0; i < order.Length; i++) lines[order[i]] = result.Lines[i];
+        return result with { Lines = lines };
+    }
 }
 
 public interface IShippingService
@@ -446,7 +430,13 @@ internal sealed class ShippingService(PiranhaCommerceDbContext db, IEnumerable<I
     }
 }
 
-public interface ITaxService
+/// <summary>Something that refers to tax classes (a provider's rates, say), so a class it uses is not deleted.</summary>
+public interface ITaxClassUsage
+{
+    Task<bool> IsUsedAsync(Guid taxClassId, CancellationToken ct = default);
+}
+
+public interface ITaxClassService
 {
     Task<IReadOnlyList<TaxClassDto>> ListClassesAsync(CancellationToken ct = default);
     [RequiresPermission(Permissions.SettingsManage)]
@@ -456,18 +446,9 @@ public interface ITaxService
     /// <summary>Conflict when it is the default class or any rule or product still uses it. False when not found.</summary>
     [RequiresPermission(Permissions.SettingsManage)]
     Task<bool> DeleteClassAsync(Guid id, CancellationToken ct = default);
-
-    Task<IReadOnlyList<TaxRuleDto>> ListAsync(CancellationToken ct = default);
-    /// <summary>Validation error when the class already has a rule for that country.</summary>
-    [RequiresPermission(Permissions.SettingsManage)]
-    Task<TaxRuleDto> CreateAsync(TaxRuleInput input, CancellationToken ct = default);
-    [RequiresPermission(Permissions.SettingsManage)]
-    Task<TaxRuleDto?> UpdateAsync(Guid id, TaxRuleInput input, CancellationToken ct = default);
-    [RequiresPermission(Permissions.SettingsManage)]
-    Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
 }
 
-internal sealed class TaxService(PiranhaCommerceDbContext db) : ITaxService
+internal sealed class TaxClassService(PiranhaCommerceDbContext db, IEnumerable<ITaxClassUsage> usages) : ITaxClassService
 {
     public async Task<IReadOnlyList<TaxClassDto>> ListClassesAsync(CancellationToken ct = default)
         => await db.Set<TaxClass>().AsNoTracking().OrderByDescending(c => c.IsDefault).ThenBy(c => c.Name).ThenBy(c => c.Id)
@@ -502,7 +483,9 @@ internal sealed class TaxService(PiranhaCommerceDbContext db) : ITaxService
         var c = await db.Set<TaxClass>().AsNoTracking().Where(x => x.Id == id).Select(x => new { x.IsDefault }).FirstOrDefaultAsync(ct);
         if (c is null) return false;
         if (c.IsDefault) throw new PiranhaCommerceConflictException("The default tax class cannot be deleted. Make another class the default first.");
-        if (await db.Set<TaxRule>().AnyAsync(r => r.TaxClassId == id, ct) || await db.Set<ProductListing>().AnyAsync(l => l.TaxClassId == id, ct))
+        var used = await db.Set<ProductListing>().AnyAsync(l => l.TaxClassId == id, ct);
+        foreach (var usage in usages) used = used || await usage.IsUsedAsync(id, ct);
+        if (used)
             throw new PiranhaCommerceConflictException("This tax class is still used by tax rules or products. Remove or move them first.");
         try { return await db.DeleteTrackedAsync<TaxClass>(x => x.Id == id, ct) > 0; }
         catch (DbUpdateException) { throw new PiranhaCommerceConflictException("This tax class is still used by tax rules or products. Remove or move them first."); }
@@ -532,65 +515,4 @@ internal sealed class TaxService(PiranhaCommerceDbContext db) : ITaxService
             throw new PiranhaCommerceValidationException(nameof(TaxClassInput.Name), "A tax class with that name already exists.");
         }
     }
-
-    public async Task<IReadOnlyList<TaxRuleDto>> ListAsync(CancellationToken ct = default)
-    {
-        var names = await db.Set<TaxClass>().AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
-        var rules = await db.Set<TaxRule>().AsNoTracking().OrderBy(r => r.CountryCode).ThenBy(r => r.Name).ToListAsync(ct);
-        return rules.Select(r => ToDto(r, names.GetValueOrDefault(r.TaxClassId)))
-            .OrderBy(r => r.TaxClassName).ThenBy(r => r.CountryCode).ToList();
-    }
-
-    public async Task<TaxRuleDto> CreateAsync(TaxRuleInput input, CancellationToken ct = default)
-    {
-        ModelValidator.ValidateOrThrow(input);
-        var classId = await ResolveClassAsync(input.TaxClassId, ct);
-        var rule = new TaxRule { TaxClassId = classId, CountryCode = Normalize(input.CountryCode), Name = input.Name.Trim(), Rate = input.Rate };
-        db.Add(rule);
-        await SaveUniqueAsync(ct);
-        return ToDto(rule, await ClassNameAsync(classId, ct));
-    }
-
-    public async Task<TaxRuleDto?> UpdateAsync(Guid id, TaxRuleInput input, CancellationToken ct = default)
-    {
-        ModelValidator.ValidateOrThrow(input);
-        var rule = await db.Set<TaxRule>().FirstOrDefaultAsync(r => r.Id == id, ct);
-        if (rule is null) return null;
-        rule.TaxClassId = await ResolveClassAsync(input.TaxClassId, ct);
-        rule.CountryCode = Normalize(input.CountryCode); rule.Name = input.Name.Trim(); rule.Rate = input.Rate;
-        rule.UpdatedUtc = DateTimeOffset.UtcNow;
-        await SaveUniqueAsync(ct);
-        return ToDto(rule, await ClassNameAsync(rule.TaxClassId, ct));
-    }
-
-    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
-        => await db.DeleteTrackedAsync<TaxRule>(r => r.Id == id, ct) > 0;
-
-    /// <summary>A given class must exist; none means the default class.</summary>
-    private async Task<Guid> ResolveClassAsync(Guid? requested, CancellationToken ct)
-    {
-        if (requested is { } id)
-        {
-            if (!await db.Set<TaxClass>().AnyAsync(c => c.Id == id, ct))
-                throw new PiranhaCommerceValidationException(nameof(TaxRuleInput.TaxClassId), "That tax class does not exist.");
-            return id;
-        }
-        return (await TaxLookup.LoadAsync(db, ct)).DefaultClassId;
-    }
-
-    private Task<string?> ClassNameAsync(Guid id, CancellationToken ct)
-        => db.Set<TaxClass>().AsNoTracking().Where(c => c.Id == id).Select(c => (string?)c.Name).FirstOrDefaultAsync(ct);
-
-    private async Task SaveUniqueAsync(CancellationToken ct)
-    {
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException)
-        {
-            db.ChangeTracker.Clear();
-            throw new PiranhaCommerceValidationException(nameof(TaxRuleInput.CountryCode), "That tax class already has a rule for that country.");
-        }
-    }
-
-    private static string Normalize(string code) => code == TaxRule.Fallback ? code : code.Trim().ToUpperInvariant();
-    private static TaxRuleDto ToDto(TaxRule r, string? className) => new(r.Id, r.CountryCode, r.Name, r.Rate, r.TaxClassId, className);
 }

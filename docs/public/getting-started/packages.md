@@ -35,3 +35,5 @@ description: What each package does.
 | `PiranhaCommerce.Payments.Stripe` | Card payments through Stripe Checkout, refunds and disputes. Inert until its keys are set. |
 | `PiranhaCommerce.Shipping.Manual` | Shipping priced from your own table of rates: one price, or by destination, weight and basket value. Without it (or a carrier package), shipping methods cannot be priced. |
 | `PiranhaCommerce.Shipping.Manual.Admin` | The page for setting a method's manual rates. |
+| `PiranhaCommerce.Tax.Manual` | Tax from your own table of rates per tax class and country. An online shop needs exactly one tax provider: this, or one of your own. |
+| `PiranhaCommerce.Tax.Manual.Admin` | The page for setting those rates. |

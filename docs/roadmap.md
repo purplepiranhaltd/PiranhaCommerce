@@ -179,19 +179,16 @@ Requirement as stated: tax and sign-in providers should be built as plugins and 
 
 Where things stand (checked 12 December 2026):
 
-- **Tax** is built into Ecommerce: `ITaxService` is an internal `TaxService` that reads the tax classes and per-country rates held in Ecommerce's own tables. A shop
-  cannot replace how tax is worked out, for example with a service such as Avalara or TaxJar, or with rules for a region this engine does not model.
+- **Tax: built** (17 December 2026). `ITaxProvider` is the plugin point and `PiranhaCommerce.Tax.Manual` the default and worked example; a shop has exactly one, chosen by which package
+  the host adds. Not built: choosing between installed providers in the admin, a package for an outside service (Avalara, TaxJar), and passing the buyer's full address (only country and postcode are given).
 - **Sign-in** is split. Shopper social sign-in is already its own package (`Customers.SocialSignIn`), and its providers are settings (any OpenID Connect provider),
   but there is no interface for a different kind of provider. Staff and shopper sign-in with a password, two-factor and API keys are in Core and the Api package, and cannot be replaced.
 
 To do, in the order that follows the shipping provider design (a small interface, one key per provider, settings pages owned by the plugin, a package written to be copied):
 
-1. A tax provider interface that the shop calls to price tax for a basket or order, with the current class and rate tables moved into a built-in "manual tax" package that is
-   the default and the worked example. Decide how a provider that calls an outside service is limited (time, failure: refuse the order or fall back) and how the tax it works out is
-   kept on the order line, so past orders never change.
-2. A sign-in provider interface, so passkeys, SAML or OpenID Connect single sign-on for staff, or an SMS code, can be added as packages. Decide what stays fixed in Core
+1. A sign-in provider interface, so passkeys, SAML or OpenID Connect single sign-on for staff, or an SMS code, can be added as packages. Decide what stays fixed in Core
    (the account, lockout, rate limiting and two-factor rules), and make sure a provider cannot weaken them.
-3. Admin pages to choose the provider, as for shipping methods, and a docs section each for writing one.
+2. Admin pages to choose the provider, as for shipping methods, and a docs section each for writing one.
 
 ## Security hardening
 

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
+using PiranhaCommerce.Tax.Manual;
 
 namespace PiranhaCommerce.IntegrationTests;
 
@@ -41,7 +42,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
         }
 
         public async Task Rule(Guid? classId, string country, decimal rate)
-            => Assert.Equal(HttpStatusCode.Created, (await Staff.PostAsJsonAsync("/api/v1/tax-rules",
+            => Assert.Equal(HttpStatusCode.Created, (await Staff.PostAsJsonAsync("/api/v1/tax-manual/rates",
                 new TaxRuleInput { TaxClassId = classId, CountryCode = country, Name = $"VAT {rate}%", Rate = rate })).StatusCode);
 
         public async Task<ProductDto> Product(decimal price, Guid? classId = null, int stock = 20)
@@ -74,7 +75,7 @@ public class PromotionTests(PiranhaCommerceFactory factory) : IClassFixture<Pira
 
         public async Task CleanAsync()
         {
-            foreach (var r in await Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? []) await Staff.DeleteAsync($"/api/v1/tax-rules/{r.Id}");
+            foreach (var r in await Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-manual/rates") ?? []) await Staff.DeleteAsync($"/api/v1/tax-manual/rates/{r.Id}");
             foreach (var id in _promotions) await Staff.DeleteAsync($"/api/v1/promotions/codes/{id}");
             foreach (var id in _methods) await Staff.DeleteAsync($"/api/v1/configuration/shipping-methods/{id}");
             // products keep their class until unpublished/reset by the next test; delete classes best-effort

@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
+using PiranhaCommerce.Tax.Manual;
 
 namespace PiranhaCommerce.IntegrationTests;
 
@@ -21,7 +22,7 @@ public class TaxInclusiveTests(PiranhaCommerceFactory factory) : IClassFixture<P
     private static async Task<ProductDto> TaxedProduct(HttpClient staff, decimal price, decimal? rate, string country)
     {
         var cls = await Read<TaxClassDto>(await staff.PostAsJsonAsync("/api/v1/tax-classes", new TaxClassInput { Name = "TI" + Tag() }));
-        if (rate is { } r) Assert.Equal(HttpStatusCode.Created, (await staff.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { TaxClassId = cls.Id, CountryCode = country, Name = $"VAT {r}", Rate = r })).StatusCode);
+        if (rate is { } r) Assert.Equal(HttpStatusCode.Created, (await staff.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { TaxClassId = cls.Id, CountryCode = country, Name = $"VAT {r}", Rate = r })).StatusCode);
         var p = await Read<ProductDto>(await staff.PostAsJsonAsync("/api/v1/products", new ProductInput { Name = "TI " + Tag(), Sku = "TI-" + Tag(), Price = price }));
         await staff.PutAsJsonAsync($"/api/v1/products/{p.Id}/listing", new ProductListingInput { Published = true, TaxClassId = cls.Id });
         await staff.PostAsJsonAsync($"/api/v1/products/{p.Id}/stock/adjustments", new StockAdjustmentInput { Delta = 100, Reason = "Delivery" });

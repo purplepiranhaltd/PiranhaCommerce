@@ -76,6 +76,7 @@ using PiranhaCommerce.Email.Smtp.Admin;
 using PiranhaCommerce.Example.Warranty;
 using PiranhaCommerce.Imaging.Skia;
 using PiranhaCommerce.Shipping.Manual.Admin;
+using PiranhaCommerce.Tax.Manual.Admin;
 using PiranhaCommerce.Storage.LocalDisk;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -90,6 +91,7 @@ builder.Services.AddPiranhaCommerceCore()
     .AddPlugin<CustomersAdminPlugin>()
     .AddPlugin<EcommerceAdminPlugin>()
     .AddPlugin<ManualShippingAdminPlugin>()
+    .AddPlugin<ManualTaxAdminPlugin>()
     .AddPlugin<SmtpEmailAdminPlugin>()
     .AddPlugin<EmailOutboxAdminPlugin>() // after the sender; the host's migrations include its table
     .AddPlugin<LocalDiskStoragePlugin>()
@@ -123,7 +125,7 @@ Get-ChildItem $warranty -Include *.cs,*.razor -Recurse | Where-Object { $_.FullN
 
 # (RequiresAspNetWebAssets is a documented host requirement, see README.)
 # Reference ONLY the two top-level plugin packages + the provider; everything else must arrive transitively.
-foreach ($id in 'PiranhaCommerce.Audit.Admin', 'PiranhaCommerce.Webhooks.Admin', 'PiranhaCommerce.Ecommerce.Admin', 'PiranhaCommerce.Shipping.Manual.Admin', 'PiranhaCommerce.Customers.Admin', 'PiranhaCommerce.Email.Smtp.Admin', 'PiranhaCommerce.Email.Outbox.Admin', 'PiranhaCommerce.Storage.LocalDisk', 'PiranhaCommerce.Imaging.Skia', 'PiranhaCommerce.Customers.SocialSignIn.Admin', 'PiranhaCommerce.Data.SqlServer') {
+foreach ($id in 'PiranhaCommerce.Audit.Admin', 'PiranhaCommerce.Webhooks.Admin', 'PiranhaCommerce.Ecommerce.Admin', 'PiranhaCommerce.Shipping.Manual.Admin', 'PiranhaCommerce.Tax.Manual.Admin', 'PiranhaCommerce.Customers.Admin', 'PiranhaCommerce.Email.Smtp.Admin', 'PiranhaCommerce.Email.Outbox.Admin', 'PiranhaCommerce.Storage.LocalDisk', 'PiranhaCommerce.Imaging.Skia', 'PiranhaCommerce.Customers.SocialSignIn.Admin', 'PiranhaCommerce.Data.SqlServer') {
     Run dotnet @('add', 'package', $id, '--version', $version, '--no-restore') $app | Out-Null
 }
 Run dotnet @('add', 'package', 'Microsoft.EntityFrameworkCore.Design', '--version', '10.0.16', '--no-restore') $app | Out-Null
@@ -206,7 +208,7 @@ try {
         $m = Invoke-RestMethod "$base/api/v1/configuration/shipping-methods" -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Standard","provider":"manual"}'
         # Priced by the manual shipping package: one rate for everywhere.
         Invoke-RestMethod "$base/api/v1/shipping-manual/methods/$($m.id)/rates" -Method Put -Headers $h -ContentType 'application/json' -Body '{"rates":[{"countryCode":"*","price":4}]}' | Out-Null
-        Invoke-RestMethod "$base/api/v1/tax-rules" -Method Post -Headers $h -ContentType 'application/json' -Body '{"countryCode":"GB","name":"VAT","rate":20}' | Out-Null
+        Invoke-RestMethod "$base/api/v1/tax-manual/rates" -Method Post -Headers $h -ContentType 'application/json' -Body '{"countryCode":"GB","name":"VAT","rate":20}' | Out-Null
         Invoke-RestMethod "$base/api/v1/products/$script:productId/stock/adjustments" -Method Post -Headers $h -ContentType 'application/json' -Body '{"delta":5,"reason":"Delivery"}' | Out-Null
         $b = Invoke-RestMethod "$base/api/v1/baskets" -Method Post -Headers $h -ContentType 'application/json' -Body '{}'
         Invoke-RestMethod "$base/api/v1/baskets/$($b.id)/lines/$script:productId" -Method Put -Headers $h -ContentType 'application/json' -Body '{"quantity":2}' | Out-Null

@@ -19,7 +19,11 @@ Every order satisfies `Total = Subtotal - DiscountTotal + ShippingTotal + TaxTot
 
 ## Tax classes and rules
 
-Every store starts with a default tax class, "Standard". Add classes such as Reduced and Zero (`/tax-classes`), and give each class a rate per destination country (`/tax-rules`; `*` means all other countries). Set a product's class on its online listing with `taxClassId` (none means the default class). That way the UK can charge 20% on most goods, 5% on some and 0% on others in one basket.
+Who works out tax is a plugin, the shop's **tax provider**. `PiranhaCommerce.Tax.Manual` (with `PiranhaCommerce.Tax.Manual.Admin` for its page) uses a rate per tax class and country, held in your database, and is what this section describes. You can [write your own](../advanced/plugins.md#writing-a-tax-provider), for example to use an outside tax service.
+
+A shop has **exactly one** provider. It will not start with none or with two, so tax is never silently left off. When a provider cannot answer (it fails, is too slow, or cannot tax a destination), the quote and the order are refused. The shop never charges zero tax instead. Tax classes belong to the shop, whichever provider you use. The admin page is Orders > Tax, which shows the provider and links to its settings.
+
+Every store starts with a default tax class, "Standard". Add classes such as Reduced and Zero (`/tax-classes`), and give each class a rate per destination country (`/tax-manual/rates`; `*` means all other countries). Set a product's class on its online listing with `taxClassId` (none means the default class). That way the UK can charge 20% on most goods, 5% on some and 0% on others in one basket.
 
 - Tax is worked out **per line**, by that product's class, with each line rounded to the penny on its own (as an invoice adds up), then summed.
 - Postage is taxed at the default class's rate.

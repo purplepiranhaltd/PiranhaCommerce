@@ -64,7 +64,7 @@
         _weightGrams = _listing?.WeightGrams;
         _minQuantity = _listing?.MinOrderQuantity;
         _maxQuantity = _listing?.MaxOrderQuantity;
-        _classes = await Scope.RunAsync<ITaxService, IReadOnlyList<TaxClassDto>>(s => s.ListClassesAsync());
+        _classes = await Scope.RunAsync<ITaxClassService, IReadOnlyList<TaxClassDto>>(s => s.ListClassesAsync());
         _loading = false;
     }
 

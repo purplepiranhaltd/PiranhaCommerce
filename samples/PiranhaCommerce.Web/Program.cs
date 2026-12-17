@@ -45,6 +45,7 @@ commerce
     .AddPlugin<CustomersAdminPlugin>()
     .AddPlugin<EcommerceAdminPlugin>()
     .AddPlugin<PiranhaCommerce.Shipping.Manual.Admin.ManualShippingAdminPlugin>() // shipping priced from your own table of rates
+    .AddPlugin<PiranhaCommerce.Tax.Manual.Admin.ManualTaxAdminPlugin>() // tax from your own table of rates (a shop has exactly one tax provider)
     .AddPlugin<PiranhaCommerce.Payments.Stripe.StripePlugin>() // inert until PiranhaCommerce:Stripe keys are set
     .AddPlugin<PiranhaCommerce.Customers.SocialSignIn.SocialSignInPlugin>() // inert until a provider is set under PiranhaCommerce:Customers:Social:Providers
     .AddPlugin<PiranhaCommerce.Customers.SocialSignIn.Admin.SocialSignInAdminPlugin>() // linked social accounts on the customer page

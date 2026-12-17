@@ -1,0 +1,230 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using PiranhaCommerce.Catalog;
+using PiranhaCommerce.Customers;
+using PiranhaCommerce.Data;
+using PiranhaCommerce.Ecommerce;
+
+namespace PiranhaCommerce.IntegrationTests;
+
+/// <summary>A tax provider of one's own in place of the manual one, as an outside tax service's package would be.</summary>
+public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFixture<TaxProviderTests.OwnTaxFactory>
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+    private static string Tag() => Guid.NewGuid().ToString("N")[..8];
+    private static async Task<T> Read<T>(HttpResponseMessage r) => (await r.Content.ReadFromJsonAsync<T>(Json))!;
+
+    public enum Fault { None, Prepare, Calculate, BadFigures, PriceChanges }
+
+    public sealed class TaxProbe
+    {
+        public Fault Fault { get; set; }
+        public bool? PreparedInsideTransaction { get; set; }
+        public bool? CalculatedInsideTransaction { get; set; }
+    }
+
+    /// <summary>Charges 10% on goods and 5% on shipping, "asking its service" for the 10% in Prepare.</summary>
+    private sealed class TestTax(PiranhaCommerceDbContext db, TaxProbe probe, IServiceScopeFactory scopes) : ITaxProvider
+    {
+        public string Key => "test-tax";
+        public string Title => "Test tax";
+
+        public async Task<object?> PrepareAsync(TaxRequest request, CancellationToken ct = default)
+        {
+            probe.PreparedInsideTransaction = db.Database.CurrentTransaction is not null;
+            if (probe.Fault == Fault.Prepare) throw new HttpRequestException("The tax service is down.");
+            if (probe.Fault == Fault.PriceChanges)
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var other = scope.ServiceProvider.GetRequiredService<PiranhaCommerceDbContext>();
+                var ids = request.Lines.Select(l => l.ProductId).ToList();
+                await other.Set<Product>().Where(p => ids.Contains(p.Id)).ExecuteUpdateAsync(s => s.SetProperty(p => p.Price, p => p.Price + 1m), ct);
+            }
+            return 10m;
+        }
+
+        public Task<TaxResult?> CalculateAsync(TaxRequest request, object? prepared, CancellationToken ct = default)
+        {
+            probe.CalculatedInsideTransaction = db.Database.CurrentTransaction is not null;
+            if (probe.Fault == Fault.Calculate) throw new InvalidOperationException("No.");
+            var rate = (decimal)prepared!;
+            var lines = request.Lines.Select(l => new TaxedAmount(l.Amount * rate / 100m, "Test tax", rate)).ToList();
+            if (probe.Fault == Fault.BadFigures) lines.RemoveAt(0);
+            return Task.FromResult<TaxResult?>(new TaxResult(lines, new TaxedAmount(request.ShippingAmount * 5m / 100m, "Carriage tax", 5m)));
+        }
+
+        public Task<IReadOnlyDictionary<Guid, decimal>> RatesAsync(string countryCode, IReadOnlyCollection<Guid> taxClassIds, CancellationToken ct = default) =>
+            probe.Fault == Fault.Prepare ? throw new HttpRequestException("The tax service is down.")
+                : Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(taxClassIds.ToDictionary(id => id, _ => 10m));
+    }
+
+    public sealed class OwnTaxFactory : PiranhaCommerceFactory
+    {
+        public TaxProbe Probe { get; } = new();
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(s => { s.AddSingleton(Probe); s.RemoveAll<ITaxProvider>(); s.AddTaxProvider<TestTax>(); });
+        }
+    }
+
+    private static async Task<ProductDto> Stocked(HttpClient c, decimal price)
+    {
+        var p = await Read<ProductDto>(await c.PostAsJsonAsync("/api/v1/products", new ProductInput { Name = "T " + Tag(), Price = price }));
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/v1/products/{p.Id}/listing", new ProductListingInput { Published = true })).StatusCode);
+        await c.PostAsJsonAsync($"/api/v1/products/{p.Id}/stock/adjustments", new StockAdjustmentInput { Delta = 100, Reason = "Delivery" });
+        return p;
+    }
+
+    /// <summary>A basket of two products (added dearest first) with a manual shipping method at 4.00.</summary>
+    private async Task<(HttpClient C, BasketDto Basket, Guid MethodId, ProductDto Dear, ProductDto Cheap)> SceneAsync()
+    {
+        factory.Probe.Fault = Fault.None;
+        var c = await factory.CreateAuthenticatedApiClientAsync();
+        var method = await Read<ShippingMethodDto>(await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "M " + Tag(), Provider = "manual" }));
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsync($"/api/v1/shipping-manual/methods/{method.Id}/rates",
+            JsonContent.Create(new { rates = new[] { new { countryCode = "*", price = 4m } } }))).StatusCode);
+        var dear = await Stocked(c, 30m);
+        var cheap = await Stocked(c, 7m);
+        var basket = await Read<BasketDto>(await c.PostAsJsonAsync("/api/v1/baskets", new BasketCreateInput()));
+        await c.PutAsJsonAsync($"/api/v1/baskets/{basket.Id}/lines/{dear.Id}", new BasketLineInput { Quantity = 1 });
+        await c.PutAsJsonAsync($"/api/v1/baskets/{basket.Id}/lines/{cheap.Id}", new BasketLineInput { Quantity = 2 });
+        return (c, basket, method.Id, dear, cheap);
+    }
+
+    private static Task<HttpResponseMessage> Quote(HttpClient c, BasketDto b, Guid methodId) =>
+        c.PostAsJsonAsync($"/api/v1/baskets/{b.Id}/quote", new QuoteInput { ShippingMethodId = methodId, CountryCode = "GB" });
+
+    private static Task<HttpResponseMessage> Checkout(HttpClient c, BasketDto b, Guid methodId) =>
+        c.PostAsJsonAsync($"/api/v1/baskets/{b.Id}/checkout", new CheckoutInput
+        {
+            Email = $"tax-{Tag()}@example.com", ShippingMethodId = methodId,
+            ShippingAddress = new AddressInput { Line1 = "1 High St", City = "Leeds", CountryCode = "gb", PostalCode = "LS1 1UR" },
+        });
+
+    [Fact]
+    public async Task The_shops_own_provider_works_out_the_quote_and_the_order_alike()
+    {
+        var (c, basket, method, dear, cheap) = await SceneAsync();
+        var quote = await Read<QuoteDto>(await Quote(c, basket, method));
+        // 3.00 on 30.00, 1.40 on 14.00, 0.20 on 4.00 of shipping.
+        Assert.Equal((4.6m, 52.6m, 0.2m), (quote.TaxTotal, quote.Total, quote.ShippingTax));
+        Assert.Equal(3m, quote.Lines!.Single(l => l.ProductId == dear.Id).TaxAmount);
+        Assert.Equal(1.4m, quote.Lines!.Single(l => l.ProductId == cheap.Id).TaxAmount);
+
+        factory.Probe.PreparedInsideTransaction = factory.Probe.CalculatedInsideTransaction = null;
+        var placed = await Checkout(c, basket, method);
+        Assert.True(placed.IsSuccessStatusCode, await placed.Content.ReadAsStringAsync());
+        var order = await Read<OrderDto>(placed);
+        Assert.Equal((4.6m, 52.6m), (order.TaxTotal, order.Total));
+        Assert.Equal(3m, order.Lines.Single(l => l.ProductId == dear.Id).TaxAmount);
+        Assert.Equal(1.4m, order.Lines.Single(l => l.ProductId == cheap.Id).TaxAmount);
+        Assert.False(factory.Probe.PreparedInsideTransaction);
+        Assert.True(factory.Probe.CalculatedInsideTransaction);
+    }
+
+    [Fact]
+    public async Task Staff_checking_out_for_a_customer_with_group_prices_is_taxed_on_what_that_customer_pays()
+    {
+        var (c, basket, method, dear, _) = await SceneAsync();
+        var customer = await Read<CustomerDto>(await c.PostAsJsonAsync("/api/v1/customers", new CustomerInput { Email = $"tax-{Tag()}@example.com", FirstName = "Sam", LastName = "Lee" }));
+        var group = await Read<CustomerGroupDto>(await c.PostAsJsonAsync("/api/v1/customer-groups", new CustomerGroupInput { Name = "G " + Tag() }));
+        await c.PutAsync($"/api/v1/customer-groups/{group.Id}/members/{customer.Id}", null);
+        await c.PutAsJsonAsync($"/api/v1/products/{dear.Id}/group-prices/{group.Id}", new GroupPriceInput { Price = 20m });
+
+        // The basket is nobody's; the order is placed for the customer.
+        var placed = await c.PostAsJsonAsync($"/api/v1/baskets/{basket.Id}/checkout", new CheckoutInput
+        {
+            Email = customer.Email, CustomerId = customer.Id, ShippingMethodId = method,
+            ShippingAddress = new AddressInput { Line1 = "1 High St", City = "Leeds", CountryCode = "GB" },
+        });
+        Assert.True(placed.IsSuccessStatusCode, await placed.Content.ReadAsStringAsync());
+        var order = await Read<OrderDto>(placed);
+        Assert.Equal((34m, 3.6m), (order.Subtotal, order.TaxTotal)); // 10% of 20.00 + 14.00, and 5% of 4.00
+    }
+
+    [Theory]
+    [InlineData(Fault.Prepare, HttpStatusCode.BadRequest)]
+    [InlineData(Fault.Calculate, HttpStatusCode.BadRequest)]
+    [InlineData(Fault.BadFigures, HttpStatusCode.BadRequest)]
+    public async Task A_provider_that_cannot_answer_stops_the_sale_rather_than_charging_no_tax(Fault fault, HttpStatusCode expected)
+    {
+        var (c, basket, method, _, _) = await SceneAsync();
+        factory.Probe.Fault = fault;
+        try
+        {
+            Assert.Equal(expected, (await Quote(c, basket, method)).StatusCode);
+            Assert.Equal(expected, (await Checkout(c, basket, method)).StatusCode);
+            Assert.Equal(BasketStatus.Open, (await Read<BasketDto>(await c.GetAsync($"/api/v1/baskets/{basket.Id}"))).Status);
+        }
+        finally { factory.Probe.Fault = Fault.None; }
+    }
+
+    [Fact]
+    public async Task An_order_is_refused_when_what_is_being_bought_changed_after_the_provider_was_asked()
+    {
+        var (c, basket, method, _, _) = await SceneAsync();
+        factory.Probe.Fault = Fault.PriceChanges;
+        try
+        {
+            Assert.Equal(HttpStatusCode.Conflict, (await Checkout(c, basket, method)).StatusCode);
+            Assert.Equal(BasketStatus.Open, (await Read<BasketDto>(await c.GetAsync($"/api/v1/baskets/{basket.Id}"))).Status);
+        }
+        finally { factory.Probe.Fault = Fault.None; }
+        Assert.True((await Checkout(c, basket, method)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task Prices_are_shown_with_the_providers_rate_and_without_tax_when_it_cannot_say()
+    {
+        var (c, _, _, dear, _) = await SceneAsync();
+        async Task<ShopperPriceDto> Price() =>
+            (await Read<List<ShopperPriceDto>>(await c.GetAsync($"/api/v1/storefront/guest/prices?productIds={dear.Id}&countryCode=GB"))).Single();
+
+        var shown = await Price();
+        Assert.Equal((10m, 33m), (shown.TaxRate, shown.PriceIncludingTax));
+        factory.Probe.Fault = Fault.Prepare;
+        try
+        {
+            var without = await Price();
+            Assert.Equal((30m, null, null), (without.Price, without.TaxRate, without.PriceIncludingTax));
+        }
+        finally { factory.Probe.Fault = Fault.None; }
+    }
+
+    private sealed class OtherTax : ITaxProvider
+    {
+        public string Key => "other";
+        public string Title => "Other";
+        public Task<TaxResult?> CalculateAsync(TaxRequest request, object? prepared, CancellationToken ct = default) => Task.FromResult<TaxResult?>(null);
+        public Task<IReadOnlyDictionary<Guid, decimal>> RatesAsync(string countryCode, IReadOnlyCollection<Guid> taxClassIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(new Dictionary<Guid, decimal>());
+    }
+
+    [Theory]
+    [InlineData(0, "No tax provider is installed")]
+    [InlineData(2, "A shop has one tax provider")]
+    public async Task A_shop_does_not_start_without_exactly_one_tax_provider(int count, string message)
+    {
+        var services = new ServiceCollection();
+        new EcommercePlugin().ConfigureServices(services);
+        var check = services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "TaxProviderCheck").ImplementationType!;
+
+        var mine = new ServiceCollection();
+        if (count == 2) { mine.AddTaxProvider<OtherTax>(); mine.AddScoped<ITaxProvider, OtherTax>(); }
+        await using var provider = mine.BuildServiceProvider();
+
+        var hosted = (IHostedService)ActivatorUtilities.CreateInstance(provider, check);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => hosted.StartAsync(default));
+        Assert.StartsWith(message, error.Message);
+    }
+}

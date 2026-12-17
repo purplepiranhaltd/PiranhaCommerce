@@ -188,9 +188,9 @@ public sealed class SampleDataSeeder(
     private static async Task SeedStoreSettingsAsync(IServiceProvider sp, Dictionary<string, Guid> categoryIds, CancellationToken ct)
     {
         // Tax: the default class at 20% for the UK, nothing elsewhere.
-        var tax = sp.GetRequiredService<ITaxService>();
+        var tax = sp.GetRequiredService<PiranhaCommerce.Tax.Manual.ITaxRateService>();
         if (!(await tax.ListAsync(ct)).Any(r => r.CountryCode == "GB"))
-            await tax.CreateAsync(new TaxRuleInput { CountryCode = "GB", Name = "VAT", Rate = 20m }, ct);
+            await tax.CreateAsync(new PiranhaCommerce.Tax.Manual.TaxRuleInput { CountryCode = "GB", Name = "VAT", Rate = 20m }, ct);
 
         // Delivery: two zones, three methods, each priced by zone.
         var zones = sp.GetRequiredService<IShippingZoneService>();

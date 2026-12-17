@@ -430,6 +430,8 @@ public partial class AdminTests(PiranhaCommerceFactory factory) : IClassFixture<
         Assert.Contains("<h1>Product reviews</h1>", await (await browser.GetAsync("/admin/orders/reviews")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Shipping zones</h1>", await (await browser.GetAsync("/admin/configuration/shipping-zones")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Shipping carriers</h1>", await (await browser.GetAsync("/admin/configuration/shipping-carriers")).Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Tax rates</h1>", await (await browser.GetAsync("/admin/tax-manual/rates")).Content.ReadAsStringAsync());
+        Assert.Contains("href=\"/admin/tax-manual/rates\"", await (await browser.GetAsync("/admin/orders/tax")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Tax</h1>", await (await browser.GetAsync("/admin/orders/tax")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Promotion codes</h1>", await (await browser.GetAsync("/admin/promotions/codes")).Content.ReadAsStringAsync());
         Assert.Contains("<h1>Discounts</h1>", await (await browser.GetAsync("/admin/promotions/discounts")).Content.ReadAsStringAsync());

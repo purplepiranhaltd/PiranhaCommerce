@@ -31,6 +31,7 @@ dotnet add package PiranhaCommerce.Admin --prerelease
 dotnet add package PiranhaCommerce.Ecommerce --prerelease
 dotnet add package PiranhaCommerce.Ecommerce.Admin --prerelease
 dotnet add package PiranhaCommerce.Shipping.Manual.Admin --prerelease
+dotnet add package PiranhaCommerce.Tax.Manual.Admin --prerelease
 dotnet add package Microsoft.EntityFrameworkCore.Design --version "10.0.*"
 ```
 
@@ -63,6 +64,7 @@ using PiranhaCommerce.Data.SqlServer;
 using PiranhaCommerce.Ecommerce;
 using PiranhaCommerce.Ecommerce.Admin;
 using PiranhaCommerce.Shipping.Manual.Admin;
+using PiranhaCommerce.Tax.Manual.Admin;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -75,7 +77,8 @@ builder.Services.AddPiranhaCommerceCore()
     .AddPiranhaCommerceAdmin()
     .AddPlugin<EcommercePlugin>()
     .AddPlugin<EcommerceAdminPlugin>()
-    .AddPlugin<ManualShippingAdminPlugin>(); // shipping priced from your own rates; a carrier package can replace or join it
+    .AddPlugin<ManualShippingAdminPlugin>() // shipping priced from your own rates; a carrier package can replace or join it
+    .AddPlugin<ManualTaxAdminPlugin>(); // tax from your own rates; a shop has exactly one tax provider
 
 var app = builder.Build();
 

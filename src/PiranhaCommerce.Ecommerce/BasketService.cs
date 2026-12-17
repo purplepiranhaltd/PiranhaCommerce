@@ -57,7 +57,7 @@ public interface IBasketService
 }
 
 internal sealed partial class BasketService(
-    PiranhaCommerceDbContext db, ICustomerService customers, IOptions<EcommerceOptions> options, IEnumerable<IShippingRateProvider> shippingProviders,
+    PiranhaCommerceDbContext db, ICustomerService customers, IOptions<EcommerceOptions> options, IEnumerable<IShippingRateProvider> shippingProviders, IEnumerable<ITaxProvider> taxProviders,
     IServiceScopeFactory scopes, ILogger<BasketService> logger) : IBasketService
 {
     public async Task<BasketDto> CreateAsync(BasketCreateInput input, CancellationToken ct = default)
@@ -289,31 +289,11 @@ internal sealed partial class BasketService(
         var basket = await GetAsync(basketId, ct);
         if (basket is null) return null;
 
-        var methods = await db.Set<ShippingMethod>().AsNoTracking().Where(m => m.Active).ToListAsync(ct);
-        ShippingMethod? method = null;
-        if (methods.Count > 0)
-            method = methods.FirstOrDefault(m => m.Id == input.ShippingMethodId)
-                     ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "Choose an available shipping method.");
-
-        var (plan, discount, problem) = await DiscountsAsync(basket, ct);
-
-        // Shipping is priced on the goods after discounts, so it is asked for now: the same figures checkout gives the provider.
-        decimal? shippingPrice = null;
-        if (method is not null)
-        {
-            var provider = ShippingProviders.Find(shippingProviders, method.Provider);
-            var parcel = await ShippingPricing.ParcelAsync(db, method.Id, input.CountryCode, input.PostalCode, basket.Lines.Select(l => (l.ProductId, l.Quantity)).ToList(), basket.Currency, ct);
-            var goods = OrderPricing.GoodsAfterDiscount(basket.Lines.Select(l => l.LineTotal).ToList(), discount, plan.LineDiscounts);
-            var allowed = await ShippingRules.AllowsAsync(db, method, RuleContext(basket, input.CountryCode, input.PostalCode, parcel.WeightGrams, goods), ct);
-            shippingPrice = (provider is null || !allowed ? null : await ShippingProviders.QuoteAsync(provider, parcel, goods, QuoteLimit, ct))
-                ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
-        }
-
-        var (rules, defaultClass) = await TaxLookup.LoadAsync(db, ct);
-        var classes = await TaxLookup.ClassesAsync(db, basket.Lines.Select(l => l.ProductId).ToList(), ct);
-        var calc = OrderPricing.Calculate(
-            basket.Lines.Select(l => (l.LineTotal, classes.GetValueOrDefault(l.ProductId))).ToList(),
-            discount, method, rules, defaultClass, input.CountryCode.ToUpperInvariant(), shippingPrice, plan.LineDiscounts, plan.FreeShipping);
+        var (sale, plan, problem, request, order) = await SaleAsync(basket, input, null, ct);
+        var tax = TaxProviders.Single(taxProviders);
+        var limit = TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60));
+        var result = await TaxProviders.CalculateAsync(tax, request, await TaxProviders.PrepareAsync(tax, request, limit, logger, ct), logger, ct);
+        var calc = OrderPricing.Total(sale, TaxLookup.Restore(result, order));
 
         // A gift voucher pays part of the total; it never changes the price or the tax.
         var applied = 0m;
@@ -331,6 +311,64 @@ internal sealed partial class BasketService(
             basket.Lines.Select((l, i) => new QuoteLineDto(l.ProductId, l.Name, l.Quantity, l.UnitPrice, l.LineTotal, calc.LineDiscounts[i], calc.Lines[i].Name, calc.Lines[i].Rate,
                 calc.Lines[i].Amount, l.LineTotal - calc.LineDiscounts[i] + calc.Lines[i].Amount)).ToList(), calc.Shipping.Amount,
             plan.Applied.Select(a => new AppliedDiscountDto(a.Name, a.Code, a.Amount, a.FreeShipping)).ToList());
+    }
+
+    /// <summary>
+    /// Everything about a sale up to the tax: the discounts, the shipping price and the question for the tax provider. The quote uses it,
+    /// and so does checkout before its transaction, so a provider is asked the same thing by both.
+    /// </summary>
+    private async Task<(PricedSale Sale, DiscountPlan Plan, string? Problem, TaxRequest Request, int[] Order)> SaleAsync(
+        BasketDto basket, QuoteInput input, Prepared? shipping, CancellationToken ct)
+    {
+        var methods = await db.Set<ShippingMethod>().AsNoTracking().Where(m => m.Active).ToListAsync(ct);
+        ShippingMethod? method = null;
+        if (methods.Count > 0)
+            method = methods.FirstOrDefault(m => m.Id == input.ShippingMethodId)
+                     ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "Choose an available shipping method.");
+
+        var (plan, discount, problem) = await DiscountsAsync(basket, ct);
+
+        // Shipping is priced on the goods after discounts, so it is asked for now: the same figures checkout gives the provider.
+        decimal? shippingPrice = null;
+        if (method is not null)
+        {
+            var provider = ShippingProviders.Find(shippingProviders, method.Provider);
+            var parcel = await ShippingPricing.ParcelAsync(db, method.Id, input.CountryCode, input.PostalCode, basket.Lines.Select(l => (l.ProductId, l.Quantity)).ToList(), basket.Currency, ct);
+            var goods = OrderPricing.GoodsAfterDiscount(basket.Lines.Select(l => l.LineTotal).ToList(), discount, plan.LineDiscounts);
+            var allowed = await ShippingRules.AllowsAsync(db, method, RuleContext(basket, input.CountryCode, input.PostalCode, parcel.WeightGrams, goods), ct);
+            shippingPrice = (provider is null || !allowed ? null
+                : shipping is null ? await ShippingProviders.QuoteAsync(provider, parcel, goods, QuoteLimit, ct)
+                : shipping.Value is ShippingProviders.Failed ? null : await provider.PriceAsync(new ShippingRateRequest(parcel, goods, shipping.Value), ct))
+                ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
+        }
+
+        var sale = OrderPricing.Price(basket.Lines.Select(l => l.LineTotal).ToList(), discount, method, shippingPrice, plan.LineDiscounts, plan.FreeShipping);
+        var (request, order) = await TaxLookup.RequestAsync(db, input.CountryCode, input.PostalCode, basket.Currency, basket.CustomerId,
+            basket.Lines.Select(l => (l.ProductId, l.Quantity)).ToList(), sale, ct);
+        return (sale, plan, problem, request, order);
+    }
+
+    /// <summary>What a shipping provider's preparation already returned, so it is not asked again.</summary>
+    internal sealed record Prepared(object? Value);
+
+    /// <summary>The tax question a quote for this basket would ask, or null when it could not be quoted (checkout then says why).</summary>
+    internal async Task<TaxRequest?> TaxRequestAsync(Guid basketId, Guid? customerId, QuoteInput input, Prepared? shipping, CancellationToken ct)
+    {
+        var basket = await GetAsync(basketId, ct);
+        if (basket is null) return null;
+        try { return (await SaleAsync(await ForBuyerAsync(basket, customerId, ct), input, shipping, ct)).Request; }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+    }
+
+    /// <summary>The basket as checkout prices it for this buyer, who may not be the basket's own customer (staff ordering for someone).</summary>
+    private async Task<BasketDto> ForBuyerAsync(BasketDto basket, Guid? buyer, CancellationToken ct)
+    {
+        if (buyer is null || buyer == basket.CustomerId) return basket;
+        var ids = basket.Lines.Select(l => l.ProductId).ToList();
+        var regular = await db.Set<Product>().AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => new { p.Id, p.Price }).ToListAsync(ct);
+        var pay = await GroupPricing.EffectiveAsync(db, buyer, regular.Select(r => (r.Id, r.Price)).ToList(), ct, basket.Lines.ToDictionary(l => l.ProductId, l => l.Quantity));
+        var lines = basket.Lines.Select(l => l with { UnitPrice = pay[l.ProductId], LineTotal = pay[l.ProductId] * l.Quantity }).ToList();
+        return basket with { CustomerId = buyer, Lines = lines, Subtotal = lines.Sum(l => l.LineTotal) };
     }
 
     private Task<int> SetQuantityAsync(Guid basketId, Guid productId, int quantity, CancellationToken ct)

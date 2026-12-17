@@ -183,7 +183,7 @@ internal static class GroupPricing
     }
 }
 
-internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft.Extensions.Options.IOptions<EcommerceOptions> options) : IGroupPricingService
+internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft.Extensions.Options.IOptions<EcommerceOptions> options, IEnumerable<ITaxProvider> taxProviders) : IGroupPricingService
 {
     private async Task<IReadOnlyList<ProductGroupPriceDto>> RowsAsync(Guid productId, decimal regular, CancellationToken ct)
     {
@@ -286,17 +286,28 @@ internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft
         var rates = new Dictionary<Guid, decimal>();
         if (country is not null)
         {
-            var (rules, defaultClass) = await TaxLookup.LoadAsync(db, ct);
+            var defaultClass = await TaxLookup.DefaultClassAsync(db, ct);
             var classes = await TaxLookup.ClassesAsync(db, regular.Select(r => r.Id).ToList(), ct);
-            foreach (var r in regular) rates[r.Id] = OrderPricing.RuleFor(rules, classes.GetValueOrDefault(r.Id) ?? defaultClass, country)?.Rate ?? 0m;
+            var wanted = regular.ToDictionary(r => r.Id, r => classes.GetValueOrDefault(r.Id) ?? defaultClass);
+            IReadOnlyDictionary<Guid, decimal> byClass;
+            try
+            {
+                using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timer.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)));
+                byClass = await TaxProviders.Single(taxProviders).RatesAsync(country.ToUpperInvariant(), wanted.Values.Distinct().ToList(), timer.Token).WaitAsync(timer.Token);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { byClass = new Dictionary<Guid, decimal>(); } // prices are still shown, without tax
+            foreach (var (id, classId) in wanted)
+                if (byClass.TryGetValue(classId, out var rate)) rates[id] = rate;
         }
         var breaks = await PriceBreaks.ForShopperAsync(db, customerId, regular.ToDictionary(r => r.Id, r => r.Price), effective, ct);
+        decimal? Gross(decimal price, Guid productId) => rates.TryGetValue(productId, out var rate) ? OrderPricing.IncludingTax(price, rate) : null;
         return regular.Select(r => new ShopperPriceDto(r.Id, r.Price, effective[r.Id], effective[r.Id] < r.Price,
             sales.TryGetValue(r.Id, out var sale) && sale.Price <= effective[r.Id] ? sale.EndsUtc : null,
-            country, country is null ? null : rates[r.Id],
-            country is null ? null : OrderPricing.IncludingTax(effective[r.Id], rates[r.Id]),
-            country is null ? null : OrderPricing.IncludingTax(r.Price, rates[r.Id]),
-            breaks.TryGetValue(r.Id, out var steps) ? steps.Select(b => new ShopperPriceBreakDto(b.MinQuantity, b.UnitPrice, country is null ? null : OrderPricing.IncludingTax(b.UnitPrice, rates[r.Id]))).ToList() : null)).OrderBy(r => r.ProductId).ToList();
+            country, rates.TryGetValue(r.Id, out var rate) ? rate : null,
+            Gross(effective[r.Id], r.Id),
+            Gross(r.Price, r.Id),
+            breaks.TryGetValue(r.Id, out var steps) ? steps.Select(b => new ShopperPriceBreakDto(b.MinQuantity, b.UnitPrice, Gross(b.UnitPrice, r.Id))).ToList() : null)).OrderBy(r => r.ProductId).ToList();
     }
 }
 

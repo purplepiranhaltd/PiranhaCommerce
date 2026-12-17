@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
+using PiranhaCommerce.Tax.Manual;
 
 namespace PiranhaCommerce.IntegrationTests;
 
@@ -30,7 +31,7 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
 
     private static async Task<TaxRuleDto> NewRule(HttpClient c, string country, decimal rate)
     {
-        var r = await c.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { CountryCode = country, Name = "VAT " + Tag(), Rate = rate });
+        var r = await c.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = country, Name = "VAT " + Tag(), Rate = rate });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return await Read<TaxRuleDto>(r);
     }
@@ -40,8 +41,8 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
     {
         foreach (var m in await c.GetFromJsonAsync<List<ShippingMethodDto>>("/api/v1/configuration/shipping-methods") ?? [])
             await c.DeleteAsync($"/api/v1/configuration/shipping-methods/{m.Id}");
-        foreach (var t in await c.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? [])
-            await c.DeleteAsync($"/api/v1/tax-rules/{t.Id}");
+        foreach (var t in await c.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-manual/rates") ?? [])
+            await c.DeleteAsync($"/api/v1/tax-manual/rates/{t.Id}");
     }
 
     private static async Task<BasketDto> BasketOf(HttpClient c, decimal price, int quantity)
@@ -97,7 +98,7 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
 
             // editing or deleting the settings later never changes the order
             await c.PutAsJsonAsync($"/api/v1/configuration/shipping-methods/{method.Id}", new ShippingMethodInput { Name = "Renamed" });
-            await c.PutAsJsonAsync($"/api/v1/tax-rules/{rule.Id}", new TaxRuleInput { CountryCode = "GB", Name = "Changed", Rate = 5m });
+            await c.PutAsJsonAsync($"/api/v1/tax-manual/rates/{rule.Id}", new TaxRuleInput { CountryCode = "GB", Name = "Changed", Rate = 5m });
             await c.DeleteAsync($"/api/v1/configuration/shipping-methods/{method.Id}");
             var again = await Read<OrderDto>(await c.GetAsync($"/api/v1/orders/{order.Id}"));
             Assert.Equal(41.99m, again.Total);
@@ -124,10 +125,10 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
             Assert.Equal(7.5m, fr.TaxRate);
 
             // a country with a rule of its own may be given only once
-            var dup = await c.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { CountryCode = "gb", Name = "Again", Rate = 1m });
+            var dup = await c.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = "gb", Name = "Again", Rate = 1m });
             Assert.Equal(HttpStatusCode.BadRequest, dup.StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { CountryCode = "GBR", Name = "x", Rate = 1m })).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { CountryCode = "DE", Name = "x", Rate = 101m })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = "GBR", Name = "x", Rate = 1m })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = "DE", Name = "x", Rate = 101m })).StatusCode);
         }
         finally { await ClearAsync(c); }
     }
@@ -167,7 +168,7 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
         var reader = await factory.CreateAuthenticatedApiClientAsync(email, password);
         Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/configuration/shipping-methods")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/configuration/shipping-methods", new ShippingMethodInput { Name = "x" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { CountryCode = "GB", Name = "x", Rate = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = "GB", Name = "x", Rate = 1 })).StatusCode);
     }
 }
 

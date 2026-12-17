@@ -15,7 +15,8 @@ builder.Services.AddPiranhaCommerceCore()
     .AddPiranhaCommerceAdmin()
     .AddPlugin<EcommercePlugin>()
     .AddPlugin<EcommerceAdminPlugin>()
-    .AddPlugin<ManualShippingAdminPlugin>();
+    .AddPlugin<ManualShippingAdminPlugin>()
+    .AddPlugin<ManualTaxAdminPlugin>();
 ```
 
 A plugin lists the plugins it needs in `Requires` (typed instances from packages it references). They are registered
@@ -99,3 +100,16 @@ such as the carrier's own weight limit.
 
 **Zones.** A provider that prices by shipping zone can find a destination's zone with `ShippingZoneRules.ResolveAsync`. If it stores zone ids, register an
 `IShippingZoneUsage` so the zone pages count its uses, and stop a used zone being deleted (a restricting foreign key does that).
+
+## Writing a tax provider
+
+The shop's tax provider answers "what tax is due on these amounts". The shop works out prices, discounts, shipping and totals; the provider only taxes them. A shop has exactly one, so a new one **replaces** `PiranhaCommerce.Tax.Manual`: add yours and remove the manual one. `src/PiranhaCommerce.Tax.Manual` is a complete one, written to be copied.
+
+1. Implement `ITaxProvider` and register it with `services.AddTaxProvider<YourProvider>()` (it is scoped). Make your plugin require `EcommercePlugin`.
+2. `CalculateAsync` gets the destination, each product's line (its tax class and its amount after discounts) and the shipping amount, and returns a name, rate and amount for each. The shop rounds each to the penny and keeps them on the order, so changing your rules never changes a past order. Return null when you cannot tax the sale: it is then refused.
+3. `CalculateAsync` runs **inside the checkout transaction**, so it must not call another service over the network. Do that in `PrepareAsync`, which runs first with nothing locked; what it returns is handed to `CalculateAsync`. If what is being bought changes between the two, the shop refuses the order and the buyer tries again.
+4. `PrepareAsync` has a time limit (`PiranhaCommerce:Ecommerce:TaxQuoteTimeoutSeconds`, 10 by default). Pass its cancellation token to your HTTP calls.
+5. `RatesAsync` gives the rate per tax class in a country, for showing prices with tax. Leave a class out if it has no single rate.
+6. Give a `SettingsPath` if you have an admin page: Orders > Tax links to it. If your settings refer to tax classes, implement `ITaxClassUsage` so a class in use is not deleted.
+
+A provider that sends a buyer's postcode elsewhere is sending personal data: say so to your shop's users, and do not log it.

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
+using PiranhaCommerce.Tax.Manual;
 
 namespace PiranhaCommerce.IntegrationTests;
 
@@ -33,7 +34,7 @@ public class TaxClassTests(PiranhaCommerceFactory factory) : IClassFixture<Piran
 
         public async Task<TaxRuleDto> NewRule(Guid? classId, string country, decimal rate, string? name = null)
         {
-            var r = await Staff.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { TaxClassId = classId, CountryCode = country, Name = name ?? $"VAT {rate}% " + Tag(), Rate = rate });
+            var r = await Staff.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { TaxClassId = classId, CountryCode = country, Name = name ?? $"VAT {rate}% " + Tag(), Rate = rate });
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
             return await Read<TaxRuleDto>(r);
         }
@@ -67,8 +68,8 @@ public class TaxClassTests(PiranhaCommerceFactory factory) : IClassFixture<Piran
         {
             foreach (var id in Products)
                 await Staff.PutAsJsonAsync($"/api/v1/products/{id}/listing", new ProductListingInput { Published = false });
-            foreach (var r in await Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? [])
-                await Staff.DeleteAsync($"/api/v1/tax-rules/{r.Id}");
+            foreach (var r in await Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-manual/rates") ?? [])
+                await Staff.DeleteAsync($"/api/v1/tax-manual/rates/{r.Id}");
             foreach (var id in Methods) await Staff.DeleteAsync($"/api/v1/configuration/shipping-methods/{id}");
             foreach (var id in Classes) await Staff.DeleteAsync($"/api/v1/tax-classes/{id}");
         }
@@ -113,8 +114,8 @@ public class TaxClassTests(PiranhaCommerceFactory factory) : IClassFixture<Piran
             Assert.Equal([2m, 0.5m, 0m], order.Lines.OrderBy(l => l.UnitPrice).ThenBy(l => l.TaxRate == 20 ? 2 : l.TaxRate == 5 ? 1 : 0).Select(l => l.TaxAmount).OrderDescending());
 
             // The order keeps its own copy: changing the rates afterwards changes nothing already sold.
-            foreach (var r in await scene.Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-rules") ?? [])
-                await scene.Staff.PutAsJsonAsync($"/api/v1/tax-rules/{r.Id}", new TaxRuleInput { TaxClassId = r.TaxClassId, CountryCode = r.CountryCode, Name = "Changed", Rate = 99m });
+            foreach (var r in await scene.Staff.GetFromJsonAsync<List<TaxRuleDto>>("/api/v1/tax-manual/rates") ?? [])
+                await scene.Staff.PutAsJsonAsync($"/api/v1/tax-manual/rates/{r.Id}", new TaxRuleInput { TaxClassId = r.TaxClassId, CountryCode = r.CountryCode, Name = "Changed", Rate = 99m });
             var again = await Read<OrderDto>(await scene.Staff.GetAsync($"/api/v1/orders/{order.Id}"));
             Assert.Equal(order.TaxTotal, again.TaxTotal);
             Assert.DoesNotContain(again.Taxes!, t => t.Name == "Changed");
@@ -177,11 +178,11 @@ public class TaxClassTests(PiranhaCommerceFactory factory) : IClassFixture<Piran
             await scene.NewRule(null, "GB", 20m);
             await scene.NewRule(other.Id, "GB", 5m); // same country, different class: fine
 
-            var dup = await scene.Staff.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { CountryCode = "gb", Name = "Again", Rate = 1m });
+            var dup = await scene.Staff.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = "gb", Name = "Again", Rate = 1m });
             Assert.Equal(HttpStatusCode.BadRequest, dup.StatusCode);
-            var dupOther = await scene.Staff.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { TaxClassId = other.Id, CountryCode = "GB", Name = "Again", Rate = 1m });
+            var dupOther = await scene.Staff.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { TaxClassId = other.Id, CountryCode = "GB", Name = "Again", Rate = 1m });
             Assert.Equal(HttpStatusCode.BadRequest, dupOther.StatusCode);
-            var ghost = await scene.Staff.PostAsJsonAsync("/api/v1/tax-rules", new TaxRuleInput { TaxClassId = Guid.NewGuid(), CountryCode = "FR", Name = "Ghost", Rate = 1m });
+            var ghost = await scene.Staff.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { TaxClassId = Guid.NewGuid(), CountryCode = "FR", Name = "Ghost", Rate = 1m });
             Assert.Equal(HttpStatusCode.BadRequest, ghost.StatusCode);
         }
         finally { await scene.CleanAsync(); }
@@ -208,7 +209,7 @@ public class TaxClassTests(PiranhaCommerceFactory factory) : IClassFixture<Piran
             var b = await scene.NewClass();
             var rule = await scene.NewRule(b.Id, "GB", 5m);
             Assert.Equal(HttpStatusCode.Conflict, (await scene.Staff.DeleteAsync($"/api/v1/tax-classes/{b.Id}")).StatusCode);
-            await scene.Staff.DeleteAsync($"/api/v1/tax-rules/{rule.Id}");
+            await scene.Staff.DeleteAsync($"/api/v1/tax-manual/rates/{rule.Id}");
             var product = await scene.NewProduct(1m, b.Id);
             Assert.Equal(HttpStatusCode.Conflict, (await scene.Staff.DeleteAsync($"/api/v1/tax-classes/{b.Id}")).StatusCode);
             await scene.Staff.PutAsJsonAsync($"/api/v1/products/{product.Id}/listing", new ProductListingInput { Published = true }); // back to the default
