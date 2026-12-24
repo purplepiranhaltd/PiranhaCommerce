@@ -24,7 +24,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
     private static string Tag() => Guid.NewGuid().ToString("N")[..8];
     private static async Task<T> Read<T>(HttpResponseMessage r) => (await r.Content.ReadFromJsonAsync<T>(Json))!;
 
-    public enum Fault { None, Prepare, Calculate, BadFigures, PriceChanges, Slow, Database }
+    public enum Fault { None, Prepare, Calculate, BadFigures, PriceChanges, Slow, Database, SlowCalculation }
 
     public sealed class TaxProbe
     {
@@ -56,8 +56,11 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
             return 10m;
         }
 
-        public Task<TaxResult?> CalculateAsync(TaxRequest request, object? prepared, CancellationToken ct = default)
+        public async Task<TaxResult?> CalculateAsync(TaxRequest request, object? prepared, CancellationToken ct = default)
         {
+            // A slow query that does stop when told to.
+            if (probe.Fault == Fault.SlowCalculation) await db.Database.ExecuteSqlRawAsync(
+                db.Database.ProviderName!.Contains("SqlServer") ? "WAITFOR DELAY '00:00:20'" : "SELECT pg_sleep(20)", ct);
             probe.CalculatedInsideTransaction = db.Database.CurrentTransaction is not null;
             probe.Calculations++;
             probe.CalculatedOn = db;
@@ -66,7 +69,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
             var rate = (decimal)prepared!;
             var lines = request.Lines.Select(l => new TaxedAmount(l.Amount * rate / 100m, "Test tax", rate)).ToList();
             if (probe.Fault == Fault.BadFigures) lines.RemoveAt(0);
-            return Task.FromResult<TaxResult?>(new TaxResult(lines, new TaxedAmount(request.ShippingAmount * 5m / 100m, "Carriage tax", 5m)));
+            return new TaxResult(lines, new TaxedAmount(request.ShippingAmount * 5m / 100m, "Carriage tax", 5m));
         }
 
         public async Task<IReadOnlyDictionary<Guid, decimal>> RatesAsync(string countryCode, IReadOnlyCollection<Guid> taxClassIds, CancellationToken ct = default)
@@ -347,6 +350,29 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         Assert.Contains("test-tax", warning);
         Assert.Contains(nameof(HttpRequestException), warning);
         Assert.DoesNotContain("The tax service is down", warning);
+    }
+
+    [Fact]
+    public async Task A_calculation_that_runs_too_long_is_stopped_and_the_sale_refused()
+    {
+        var (_, basket, method, _, _) = await SceneAsync();
+        using var impatient = factory.WithWebHostBuilder(b => b.UseSetting("PiranhaCommerce:Ecommerce:TaxQuoteTimeoutSeconds", "1"));
+        var c = impatient.CreateClient();
+        factory.Probe.Fault = Fault.SlowCalculation;
+        try
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var quote = await c.PostAsJsonAsync($"/api/v1/storefront/guest/baskets/{basket.Id}/quote", new QuoteInput { ShippingMethodId = method, CountryCode = "GB" });
+            var placed = await c.PostAsJsonAsync($"/api/v1/storefront/guest/baskets/{basket.Id}/checkout", new CheckoutInput
+            {
+                Email = $"tax-{Tag()}@example.com", ShippingMethodId = method,
+                ShippingAddress = new AddressInput { Line1 = "1 High St", City = "Leeds", CountryCode = "GB" },
+            });
+            Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (quote.StatusCode, placed.StatusCode));
+            Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(15));
+        }
+        finally { factory.Probe.Fault = Fault.None; }
+        Assert.Equal(BasketStatus.Open, (await Read<BasketDto>(await c.GetAsync($"/api/v1/storefront/guest/baskets/{basket.Id}"))).Status);
     }
 
     private sealed class OtherTax : ITaxProvider

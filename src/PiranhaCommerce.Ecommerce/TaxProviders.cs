@@ -22,7 +22,9 @@ namespace PiranhaCommerce.Ecommerce;
 /// </para>
 /// <para>
 /// A provider that throws, takes too long (<c>PiranhaCommerce:Ecommerce:TaxQuoteTimeoutSeconds</c>, 10 seconds by default) or answers with
-/// figures that make no sense stops the quote or the order. The shop never charges zero tax instead. A database error from
+/// figures that make no sense stops the quote or the order. The shop never charges zero tax instead. <see cref="CalculateAsync"/> runs on
+/// the checkout's own database connection, so the shop cannot walk away from it: it must pass its cancellation token to everything it waits for,
+/// which is how the limit reaches it. A database error from
 /// <see cref="CalculateAsync"/> is not turned into a refusal: it is passed on, so that the checkout's retry can try the order again.
 /// </para>
 /// </remarks>
@@ -151,15 +153,24 @@ internal static class TaxProviders
     }
 
     /// <summary>The provider's figures, checked and rounded to the penny. Throws the buyer-facing error when there are none to trust.</summary>
-    public static async Task<TaxResult> CalculateAsync(ITaxProvider provider, TaxRequest request, object? prepared, ILogger logger, CancellationToken ct)
+    public static async Task<TaxResult> CalculateAsync(ITaxProvider provider, TaxRequest request, object? prepared, TimeSpan limit, ILogger logger, CancellationToken ct)
     {
         if (prepared is Failed) throw Failure();
         TaxResult? result;
-        try { result = await provider.CalculateAsync(request, prepared, ct); }
+        // No WaitAsync here, unlike the calls made aside: this one shares the caller's database context, which must not be used again while it runs.
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timer.CancelAfter(limit);
+        try { result = await provider.CalculateAsync(request, prepared, timer.Token); }
         // A database error is not the provider refusing: passed on, a deadlock or a dropped connection gets the checkout tried again.
-        catch (Exception ex) when (!ct.IsCancellationRequested && !IsDatabaseFailure(ex))
+        // Once the limit has passed, whatever came back (a cancelled query can surface as a database error) is the provider being too slow.
+        catch (Exception ex) when (!ct.IsCancellationRequested && (timer.IsCancellationRequested || !IsDatabaseFailure(ex)))
         {
             logger.LogWarning("Tax provider {Provider} could not work out tax ({Reason}).", provider.Key, ex.GetType().Name);
+            throw Failure();
+        }
+        if (timer.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Tax provider {Provider} took too long to work out tax.", provider.Key);
             throw Failure();
         }
         if (result is null) throw Failure();

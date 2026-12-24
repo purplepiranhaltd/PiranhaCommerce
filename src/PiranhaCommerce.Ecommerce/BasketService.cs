@@ -292,7 +292,7 @@ internal sealed partial class BasketService(
         var (sale, plan, problem, request, order) = await SaleAsync(basket, input, null, ct);
         var tax = TaxProviders.Single(taxProviders);
         var limit = TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60));
-        var result = await TaxProviders.CalculateAsync(tax, request, await TaxProviders.PrepareAsync(scopes, tax, request, limit, logger, ct), logger, ct);
+        var result = await TaxProviders.CalculateAsync(tax, request, await TaxProviders.PrepareAsync(scopes, tax, request, limit, logger, ct), limit, logger, ct);
         var calc = OrderPricing.Total(sale, TaxLookup.Restore(result, order));
 
         // A gift voucher pays part of the total; it never changes the price or the tax.

@@ -185,11 +185,12 @@ internal sealed partial class OrderService(
 
         // The tax provider's preparation, also outside the transaction: it is asked about the same sale a quote would describe.
         var tax = TaxProviders.Single(taxProviders);
+        var taxLimit = TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60));
         var taxAsked = await baskets.TaxRequestAsync(basketId, input.CustomerId,
             new QuoteInput { ShippingMethodId = input.ShippingMethodId, CountryCode = input.ShippingAddress!.CountryCode.Trim().ToUpperInvariant(), PostalCode = input.ShippingAddress.PostalCode },
             new BasketService.Prepared(shippingPrepared), ct);
         var taxPrepared = taxAsked is null ? TaxProviders.Failed.Instance
-            : await TaxProviders.PrepareAsync(scopes, tax, taxAsked, TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)), logger, ct);
+            : await TaxProviders.PrepareAsync(scopes, tax, taxAsked, taxLimit, logger, ct);
 
         var strategy = db.Database.CreateExecutionStrategy();
         try
@@ -286,7 +287,7 @@ internal sealed partial class OrderService(
                     // What was prepared belongs to the sale it was asked about; if that has changed since, the buyer starts again.
                     if (taxPrepared is not null and not TaxProviders.Failed && !taxAsked!.SameSaleAs(taxRequest))
                         throw new PiranhaCommerceConflictException("The basket or its prices changed while the order was being placed. Try again.");
-                    var calc = OrderPricing.Total(sale, TaxLookup.Restore(await TaxProviders.CalculateAsync(tax, taxRequest, taxPrepared, logger, token), taxOrder));
+                    var calc = OrderPricing.Total(sale, TaxLookup.Restore(await TaxProviders.CalculateAsync(tax, taxRequest, taxPrepared, taxLimit, logger, token), taxOrder));
 
                     // 3. Next order number. The UPDATE takes the counter row's lock, which is held to commit, so numbers are never shared.
                     await db.Set<OrderCounter>().Where(c => c.Id == 1)
