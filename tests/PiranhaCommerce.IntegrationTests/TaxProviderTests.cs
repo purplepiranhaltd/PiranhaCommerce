@@ -29,6 +29,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         public Fault Fault { get; set; }
         public bool? PreparedInsideTransaction { get; set; }
         public bool? CalculatedInsideTransaction { get; set; }
+        public int Calculations { get; set; }
     }
 
     /// <summary>Charges 10% on goods and 5% on shipping, "asking its service" for the 10% in Prepare.</summary>
@@ -54,6 +55,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         public Task<TaxResult?> CalculateAsync(TaxRequest request, object? prepared, CancellationToken ct = default)
         {
             probe.CalculatedInsideTransaction = db.Database.CurrentTransaction is not null;
+            probe.Calculations++;
             if (probe.Fault == Fault.Calculate) throw new InvalidOperationException("No.");
             var rate = (decimal)prepared!;
             var lines = request.Lines.Select(l => new TaxedAmount(l.Amount * rate / 100m, "Test tax", rate)).ToList();
@@ -66,6 +68,16 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
                 : Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(taxClassIds.ToDictionary(id => id, _ => 10m));
     }
 
+    /// <summary>A carrier that has no price until the order is being placed, so the sale cannot be quoted beforehand.</summary>
+    private sealed class OnlyInCheckout(PiranhaCommerceDbContext db) : IShippingRateProvider
+    {
+        public string Key => "only-in-checkout";
+        public string Title => "Only in checkout";
+
+        public Task<decimal?> PriceAsync(ShippingRateRequest request, CancellationToken ct = default) =>
+            Task.FromResult<decimal?>(db.Database.CurrentTransaction is null ? null : 4m);
+    }
+
     public sealed class OwnTaxFactory : PiranhaCommerceFactory
     {
         public TaxProbe Probe { get; } = new();
@@ -73,7 +85,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
-            builder.ConfigureTestServices(s => { s.AddSingleton(Probe); s.RemoveAll<ITaxProvider>(); s.AddTaxProvider<TestTax>(); });
+            builder.ConfigureTestServices(s => { s.AddSingleton(Probe); s.RemoveAll<ITaxProvider>(); s.AddTaxProvider<TestTax>(); s.AddShippingRateProvider<OnlyInCheckout>(); });
         }
     }
 
@@ -181,6 +193,24 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         }
         finally { factory.Probe.Fault = Fault.None; }
         Assert.True((await Checkout(c, basket, method)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task An_order_is_never_taxed_without_the_providers_preparation()
+    {
+        var (c, basket, _, _, _) = await SceneAsync();
+        var method = await Read<ShippingMethodDto>(await c.PostAsJsonAsync("/api/v1/configuration/shipping-methods",
+            new ShippingMethodInput { Name = "M " + Tag(), Provider = "only-in-checkout" }));
+        try
+        {
+            var before = factory.Probe.Calculations;
+            var refused = await Checkout(c, basket, method.Id);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains("Tax could not be worked out", await refused.Content.ReadAsStringAsync());
+            Assert.Equal(before, factory.Probe.Calculations);
+            Assert.Equal(BasketStatus.Open, (await Read<BasketDto>(await c.GetAsync($"/api/v1/baskets/{basket.Id}"))).Status);
+        }
+        finally { await c.DeleteAsync($"/api/v1/configuration/shipping-methods/{method.Id}"); }
     }
 
     [Fact]

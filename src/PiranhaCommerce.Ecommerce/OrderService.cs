@@ -187,7 +187,7 @@ internal sealed partial class OrderService(
         var taxAsked = await baskets.TaxRequestAsync(basketId, input.CustomerId,
             new QuoteInput { ShippingMethodId = input.ShippingMethodId, CountryCode = input.ShippingAddress!.CountryCode.Trim().ToUpperInvariant(), PostalCode = input.ShippingAddress.PostalCode },
             new BasketService.Prepared(shippingPrepared), ct);
-        var taxPrepared = taxAsked is null ? null
+        var taxPrepared = taxAsked is null ? TaxProviders.Failed.Instance
             : await TaxProviders.PrepareAsync(tax, taxAsked, TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)), logger, ct);
 
         var strategy = db.Database.CreateExecutionStrategy();

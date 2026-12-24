@@ -351,13 +351,21 @@ internal sealed partial class BasketService(
     /// <summary>What a shipping provider's preparation already returned, so it is not asked again.</summary>
     internal sealed record Prepared(object? Value);
 
-    /// <summary>The tax question a quote for this basket would ask, or null when it could not be quoted (checkout then says why).</summary>
+    /// <summary>
+    /// The tax question a quote for this basket would ask, or null when it cannot be quoted. Checkout then says why, and never asks the
+    /// provider for figures it was not able to prepare.
+    /// </summary>
     internal async Task<TaxRequest?> TaxRequestAsync(Guid basketId, Guid? customerId, QuoteInput input, Prepared? shipping, CancellationToken ct)
     {
         var basket = await GetAsync(basketId, ct);
         if (basket is null) return null;
         try { return (await SaleAsync(await ForBuyerAsync(basket, customerId, ct), input, shipping, ct)).Request; }
-        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+        catch (PiranhaCommerceValidationException ex)
+        {
+            // The field only: a message could repeat what the buyer typed.
+            logger.LogInformation("Tax was not prepared for a checkout that cannot be quoted ({Fields}).", string.Join(", ", ex.Errors.Keys));
+            return null;
+        }
     }
 
     /// <summary>The basket as checkout prices it for this buyer, who may not be the basket's own customer (staff ordering for someone).</summary>
