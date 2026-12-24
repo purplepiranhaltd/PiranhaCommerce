@@ -8,11 +8,6 @@ using PiranhaCommerce.Core.Identity;
 
 namespace PiranhaCommerce.Api.Auth;
 
-/// <param name="Code">The authenticator-app code (or a recovery code) when the person has two-factor sign-in on.</param>
-public sealed record TokenRequest(string Email, string Password, string? Code = null);
-/// <param name="RefreshToken">Shoppers only, and only when refresh tokens are switched on: swap it at the refresh endpoint for the next access token. Shown once.</param>
-public sealed record TokenResponse(string AccessToken, string TokenType, int ExpiresIn, string? RefreshToken = null);
-
 public sealed class JwtTokenService(IOptions<PiranhaCommerceJwtOptions> options, IOptions<StaffSecurityOptions> security, UserManager<PiranhaCommerceUser> users, ICredentialChecker credentials)
 {
     public static SymmetricSecurityKey GetKey(PiranhaCommerceJwtOptions o)
