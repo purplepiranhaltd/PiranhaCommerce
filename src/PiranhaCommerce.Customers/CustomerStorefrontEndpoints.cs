@@ -9,37 +9,6 @@ using PiranhaCommerce.Core.Validation;
 
 namespace PiranhaCommerce.Customers;
 
-/// <summary>Who is calling the storefront API. The id comes only from the verified token, never from the request body or URL.</summary>
-public static class StorefrontUser
-{
-    /// <summary>The signed-in customer's id from the token, or null.</summary>
-    public static Guid? CustomerId(this ClaimsPrincipal user)
-        => Guid.TryParse(user.FindFirstValue("sub"), out var id) ? id : null;
-
-    /// <summary>The session version the token was issued with. A token from before versions existed has none, which counts as 0.</summary>
-    public static Guid? SessionId(this ClaimsPrincipal user)
-        => Guid.TryParse(user.FindFirstValue("sid"), out var id) ? id : null;
-
-    public static int SessionVersion(this ClaimsPrincipal user)
-        => int.TryParse(user.FindFirstValue("sv"), out var v) ? v : 0;
-}
-
-/// <summary>
-/// Refuses a shopper token whose customer is gone or deactivated. A token stays valid until it expires, so this makes
-/// deactivating a customer take effect at once instead of up to an hour later.
-/// </summary>
-public sealed class ActiveCustomerFilter : IEndpointFilter
-{
-    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        var http = context.HttpContext;
-        if (http.User.CustomerId() is not { } id) return Results.Unauthorized();
-        var accounts = (ICustomerAccountService)http.RequestServices.GetService(typeof(ICustomerAccountService))!;
-        if (!await accounts.IsSessionCurrentAsync(id, http.User.SessionVersion(), http.RequestAborted)) return Results.Unauthorized();
-        return await next(context);
-    }
-}
-
 internal sealed class CustomerStorefrontEndpoints : IStorefrontEndpointContributor
 {
     /// <summary>A new sign-in on this device: its access token (carrying the session id) and refresh token, labelled with the caller's User-Agent.</summary>
@@ -229,14 +198,3 @@ internal sealed class CustomerStorefrontEndpoints : IStorefrontEndpointContribut
             await svc.DeleteAddressAsync(user.CustomerId()!.Value, addressId, ct) ? Results.NoContent() : Results.NotFound());
     }
 }
-
-public sealed class EraseOwnAccountInput
-{
-    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(128)]
-    public string Password { get; set; } = "";
-}
-
-public sealed record RegisteredDto(ProfileDto Profile, TokenResponse Token);
-
-/// <summary>Two-factor was just set up as part of signing in: the recovery codes (shown once) and the shopper's token.</summary>
-public sealed record SignedInWithRecoveryCodesDto(IReadOnlyList<string> RecoveryCodes, TokenResponse Token);

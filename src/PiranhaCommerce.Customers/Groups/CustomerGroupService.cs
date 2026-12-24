@@ -1,92 +1,9 @@
-using System.ComponentModel.DataAnnotations;
-using PiranhaCommerce.Core.Audit;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using PiranhaCommerce.Api;
-using PiranhaCommerce.Core.Domain;
 using PiranhaCommerce.Core.Paging;
 using PiranhaCommerce.Core.Validation;
 using PiranhaCommerce.Data;
-using PiranhaCommerce.Core.Identity;
 
 namespace PiranhaCommerce.Customers;
-
-/// <summary>
-/// A named set of customers (trade, staff, VIP...). Staff put customers in and take them out; other packages use membership to decide who may
-/// have something (a promotion limited to a group today). A group carries a percentage off for its members; fixed prices per product live with the product (see Ecommerce group prices).
-/// </summary>
-[Audited]
-public class CustomerGroup : AuditableEntity
-{
-    public required string Name { get; set; }
-
-    /// <summary>Upper-case form of the name, so the database keeps names unique whatever the letter case.</summary>
-    public required string NormalizedName { get; set; }
-    public string? Description { get; set; }
-
-    /// <summary>Percentage off every product's regular price for this group's members (0 = none). A fixed price set on a product for the group beats it.</summary>
-    public decimal DiscountPercent { get; set; }
-}
-
-[Audited]
-public class CustomerGroupMember : Entity
-{
-    public Guid GroupId { get; set; }
-    public Guid CustomerId { get; set; }
-    public DateTimeOffset AddedUtc { get; set; }
-    public string? AddedBy { get; set; }
-}
-
-public sealed class CustomerGroupInput
-{
-    [Required, StringLength(100, MinimumLength = 1)] public string Name { get; set; } = "";
-    [StringLength(500)] public string? Description { get; set; }
-
-    /// <summary>Up to 2 decimal places, 0 to 100.</summary>
-    [Range(typeof(decimal), "0", "100")] public decimal DiscountPercent { get; set; }
-}
-
-public sealed record CustomerGroupDto(Guid Id, string Name, string? Description, int MemberCount, DateTimeOffset CreatedUtc, decimal DiscountPercent = 0m);
-public sealed record CustomerGroupRefDto(Guid Id, string Name);
-public sealed record CustomerGroupMemberDto(Guid CustomerId, string Email, string? FirstName, string? LastName, DateTimeOffset AddedUtc, string? AddedBy);
-
-public interface ICustomerGroupService
-{
-    /// <summary>By name, with how many customers each holds.</summary>
-    Task<IReadOnlyList<CustomerGroupDto>> ListAsync(CancellationToken ct = default);
-    Task<CustomerGroupDto?> GetAsync(Guid id, CancellationToken ct = default);
-
-    /// <summary>Validation error when the name is taken (whatever the letter case).</summary>
-    [RequiresPermission(Permissions.CustomersManage)]
-    Task<CustomerGroupDto> CreateAsync(CustomerGroupInput input, CancellationToken ct = default);
-
-    /// <summary>Null when not found. Validation error when the new name is another group's.</summary>
-    [RequiresPermission(Permissions.CustomersManage)]
-    Task<CustomerGroupDto?> UpdateAsync(Guid id, CustomerGroupInput input, CancellationToken ct = default);
-
-    /// <summary>
-    /// Deletes the group and its memberships (the customers are untouched). Conflict when something still depends on the group (a promotion
-    /// limited to it). False when not found.
-    /// </summary>
-    [RequiresPermission(Permissions.CustomersManage)]
-    Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
-
-    /// <summary>By email. Null when the group does not exist.</summary>
-    Task<PagedResult<CustomerGroupMemberDto>?> ListMembersAsync(Guid groupId, int? page, int? pageSize, CancellationToken ct = default);
-
-    /// <summary>Adds the customer; already a member is fine. Null when the group or customer does not exist.</summary>
-    [RequiresPermission(Permissions.CustomersManage)]
-    Task<CustomerGroupMemberDto?> AddMemberAsync(Guid groupId, Guid customerId, string? actor = null, CancellationToken ct = default);
-
-    /// <summary>Takes the customer out; not a member is fine. False when the group does not exist.</summary>
-    [RequiresPermission(Permissions.CustomersManage)]
-    Task<bool> RemoveMemberAsync(Guid groupId, Guid customerId, CancellationToken ct = default);
-
-    /// <summary>The groups a customer belongs to, by name. Null when the customer does not exist.</summary>
-    Task<IReadOnlyList<CustomerGroupRefDto>?> GroupsOfAsync(Guid customerId, CancellationToken ct = default);
-}
 
 internal sealed class CustomerGroupService(PiranhaCommerceDbContext db) : ICustomerGroupService
 {
@@ -210,36 +127,5 @@ internal sealed class CustomerGroupService(PiranhaCommerceDbContext db) : ICusto
                       where m.CustomerId == customerId
                       orderby g.NormalizedName
                       select new CustomerGroupRefDto(g.Id, g.Name)).ToListAsync(ct);
-    }
-}
-
-internal sealed class CustomerGroupEndpoints : IApiEndpointContributor
-{
-    public void MapEndpoints(IEndpointRouteBuilder api)
-    {
-        var groups = api.MapGroup("/customer-groups").WithTags("Customer groups").RequirePermission(Permissions.CustomersView);
-
-        groups.MapGet("/", async (ICustomerGroupService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
-        groups.MapGet("/{id:guid}", async (Guid id, ICustomerGroupService svc, CancellationToken ct) =>
-            await svc.GetAsync(id, ct) is { } g ? Results.Ok(g) : Results.NotFound());
-        groups.MapPost("/", async (CustomerGroupInput input, ICustomerGroupService svc, CancellationToken ct) =>
-            {
-                var created = await svc.CreateAsync(input, ct);
-                return Results.Created($"/api/v1/customer-groups/{created.Id}", created);
-            }).RequirePermission(Permissions.CustomersManage);
-        groups.MapPut("/{id:guid}", async (Guid id, CustomerGroupInput input, ICustomerGroupService svc, CancellationToken ct) =>
-            await svc.UpdateAsync(id, input, ct) is { } g ? Results.Ok(g) : Results.NotFound()).RequirePermission(Permissions.CustomersManage);
-        groups.MapDelete("/{id:guid}", async (Guid id, ICustomerGroupService svc, CancellationToken ct) =>
-            await svc.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound()).RequirePermission(Permissions.CustomersManage);
-
-        groups.MapGet("/{id:guid}/members", async (Guid id, int? page, int? pageSize, ICustomerGroupService svc, CancellationToken ct) =>
-            await svc.ListMembersAsync(id, page, pageSize, ct) is { } list ? Results.Ok(list) : Results.NotFound());
-        groups.MapPut("/{id:guid}/members/{customerId:guid}", async (Guid id, Guid customerId, HttpContext http, ICustomerGroupService svc, CancellationToken ct) =>
-            await svc.AddMemberAsync(id, customerId, http.User.FindFirst("email")?.Value, ct) is { } m ? Results.Ok(m) : Results.NotFound()).RequirePermission(Permissions.CustomersManage);
-        groups.MapDelete("/{id:guid}/members/{customerId:guid}", async (Guid id, Guid customerId, ICustomerGroupService svc, CancellationToken ct) =>
-            await svc.RemoveMemberAsync(id, customerId, ct) ? Results.NoContent() : Results.NotFound()).RequirePermission(Permissions.CustomersManage);
-
-        api.MapGet("/customers/{id:guid}/groups", async (Guid id, ICustomerGroupService svc, CancellationToken ct) =>
-            await svc.GroupsOfAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound()).WithTags("Customer groups").RequirePermission(Permissions.CustomersView);
     }
 }
