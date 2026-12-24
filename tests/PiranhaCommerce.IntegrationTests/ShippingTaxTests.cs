@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Catalog;
+using PiranhaCommerce.Core.Admin;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
 using PiranhaCommerce.Tax.Manual;
@@ -34,6 +36,17 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
         var r = await c.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = country, Name = "VAT " + Tag(), Rate = rate });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return await Read<TaxRuleDto>(r);
+    }
+
+    [Fact]
+    public void The_manual_provider_offers_its_settings_page_only_when_the_admin_package_is_installed()
+    {
+        using var scope = factory.Services.CreateScope();
+        var installed = scope.ServiceProvider.GetRequiredService<ITaxProvider>();
+        Assert.Equal("/admin/tax-manual/rates", installed.SettingsPath);
+
+        var alone = (ITaxProvider)ActivatorUtilities.CreateInstance(scope.ServiceProvider, installed.GetType(), (object)Array.Empty<AdminPageAssembly>());
+        Assert.Null(alone.SettingsPath);
     }
 
     /// <summary>Removes every shipping method and tax rule, so a test starts from "none configured" and leaves it that way.</summary>

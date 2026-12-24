@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Api;
+using PiranhaCommerce.Core.Admin;
 using PiranhaCommerce.Core.Audit;
 using PiranhaCommerce.Core.Domain;
 using PiranhaCommerce.Core.Identity;
@@ -74,11 +75,12 @@ public static class ManualTaxRates
 }
 
 /// <summary>The provider: reads the rate table. It only reads its own table, so it needs no PrepareAsync.</summary>
-internal sealed class ManualTaxProvider(PiranhaCommerceDbContext db) : ITaxProvider
+internal sealed class ManualTaxProvider(PiranhaCommerceDbContext db, IEnumerable<AdminPageAssembly> adminPages) : ITaxProvider
 {
     public string Key => "manual";
     public string Title => "Manual rates";
-    public string? SettingsPath => "/admin/tax-manual/rates";
+    // The page is in the admin package: without it there is nothing to link to.
+    public string? SettingsPath => adminPages.Any(p => p.Assembly.GetName().Name == "PiranhaCommerce.Tax.Manual.Admin") ? "/admin/tax-manual/rates" : null;
 
     public async Task<TaxResult?> CalculateAsync(TaxRequest request, object? prepared, CancellationToken ct = default) =>
         ManualTaxRates.Calculate(await db.Set<TaxRule>().AsNoTracking().ToListAsync(ct), request);
