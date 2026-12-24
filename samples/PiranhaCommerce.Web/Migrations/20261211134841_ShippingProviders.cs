@@ -12,9 +12,11 @@ namespace PiranhaCommerce.Web.Migrations
         {
             // The flat price moved into the manual rates: a method with no rates charged its flat price everywhere, which is now one row
             // for every country (*), weight and basket value. Methods that had rates already ignored the flat price.
-            migrationBuilder.Sql("INSERT INTO [ecom].[ShippingRate] ([Id], [ShippingMethodId], [CountryCode], [ZoneId], [MinWeightGrams], [MaxWeightGrams], [Price]) " +
-                "SELECT NEWID(), m.[Id], N'*', NULL, 0, NULL, m.[Price] FROM [ecom].[ShippingMethod] m " +
-                "WHERE NOT EXISTS (SELECT 1 FROM [ecom].[ShippingRate] r WHERE r.[ShippingMethodId] = m.[Id])");
+            // Through EXEC, so it is compiled only when it runs: the deployment's whole-database script would otherwise fail to compile it
+            // on a database where this migration has already dropped Price.
+            migrationBuilder.Sql("EXEC(N'INSERT INTO [ecom].[ShippingRate] ([Id], [ShippingMethodId], [CountryCode], [ZoneId], [MinWeightGrams], [MaxWeightGrams], [Price]) " +
+                "SELECT NEWID(), m.[Id], N''*'', NULL, 0, NULL, m.[Price] FROM [ecom].[ShippingMethod] m " +
+                "WHERE NOT EXISTS (SELECT 1 FROM [ecom].[ShippingRate] r WHERE r.[ShippingMethodId] = m.[Id])')");
 
             migrationBuilder.DropColumn(
                 name: "Price",

@@ -89,6 +89,8 @@ jobs:
           docker cp migrate.sql db:/tmp/migrate.sql
           for run in 1 2; do
             docker exec db /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$DB_PASSWORD" -d migration_script_check -I -b -i /tmp/migrate.sql
+            # Forget the compiled batches, so the second run compiles them against the finished schema, as a later deployment does.
+            docker exec db /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$DB_PASSWORD" -d migration_script_check -b -Q "ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE"
           done
 
       - name: Migrations are up to date (PostgreSQL)

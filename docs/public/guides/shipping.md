@@ -73,7 +73,7 @@ Fixed prices and rates used to be part of the online store package. If your host
   Without it, the migration you generate drops the `ecom.ShippingRate` table and every rate in it.
 - **Copy the fixed prices across.** The generated migration drops `ShippingMethod.Price`. Before that line, add the `INSERT` from the sample host's
   `ShippingProviders` migration (`samples/PiranhaCommerce.Web/Migrations` for SQL Server, `samples/PiranhaCommerce.Web.Migrations.PostgreSql/Migrations` for PostgreSQL).
-  It gives each method that had no rates one "everywhere" row at its old price. Without it, those methods are no longer offered.
+  It gives each method that had no rates one "everywhere" row at its old price. Without it, those methods are no longer offered. Keep the `EXEC(N'...')` round the SQL Server statement: without it, a script made with `dotnet ef migrations script --idempotent` fails on any database that has already had this migration.
 - **API:** creating a method no longer takes `price`, and the method no longer returns `price` or `rateCount`; set prices with `PUT /shipping-manual/methods/{id}/rates`.
 
 ## Your own carrier
