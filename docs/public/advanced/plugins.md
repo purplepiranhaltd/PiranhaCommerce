@@ -63,10 +63,17 @@ and `system` for pages about running the system (Plugins, Webhooks and Audit log
 
 Removing a plugin is also a host migration: remove the registration, then add a migration that drops its tables.
 
+**How the code is laid out.** So that anyone can find their way round:
+
+- **One type to a file, named after it**, records and enums included. A part of a partial class is `Type.Part.cs`. A test fails if a file declares two.
+- **In a plugin package, the plugin class is at the root** (`SmtpEmailPlugin.cs`): start there to see what the package registers.
+- **Larger packages group files into folders by subject** (`Shipping`, `Tax`, `Orders`), not by kind of class. Small ones stay flat.
+- In the online store, catalogue, customer and SMTP email packages a folder does not change the namespace, so moving a file never breaks code that uses it.
+
 ## Writing a shipping provider
 
-A shipping provider prices the shipping methods that name it. `src/PiranhaCommerce.Shipping.Manual` is a complete one, written to be copied; its
-`ManualShipping.cs` is in the order you would write your own:
+A shipping provider prices the shipping methods that name it. `src/PiranhaCommerce.Shipping.Manual` is a complete one, written to be copied; start with
+`ManualShippingPlugin.cs`, whose opening comment lists the parts in the order you would write your own:
 
 1. **Your data**, if you keep any (the manual one keeps rate rows), mapped by an `IModelContributor`. Then a host migration, as for any plugin.
 2. **The provider**: implement `IShippingRateProvider` and register it with `services.AddShippingRateProvider<YourProvider>()` (it is scoped, so it can
