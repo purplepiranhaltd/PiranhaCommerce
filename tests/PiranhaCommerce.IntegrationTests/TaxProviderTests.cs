@@ -22,12 +22,13 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
     private static string Tag() => Guid.NewGuid().ToString("N")[..8];
     private static async Task<T> Read<T>(HttpResponseMessage r) => (await r.Content.ReadFromJsonAsync<T>(Json))!;
 
-    public enum Fault { None, Prepare, Calculate, BadFigures, PriceChanges }
+    public enum Fault { None, Prepare, Calculate, BadFigures, PriceChanges, Slow }
 
     public sealed class TaxProbe
     {
         public Fault Fault { get; set; }
-        public bool? PreparedInsideTransaction { get; set; }
+        public PiranhaCommerceDbContext? PreparedOn { get; set; }
+        public PiranhaCommerceDbContext? CalculatedOn { get; set; }
         public bool? CalculatedInsideTransaction { get; set; }
         public int Calculations { get; set; }
     }
@@ -40,7 +41,8 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
 
         public async Task<object?> PrepareAsync(TaxRequest request, CancellationToken ct = default)
         {
-            probe.PreparedInsideTransaction = db.Database.CurrentTransaction is not null;
+            probe.PreparedOn = db;
+            if (probe.Fault == Fault.Slow) await BusyAsync();
             if (probe.Fault == Fault.Prepare) throw new HttpRequestException("The tax service is down.");
             if (probe.Fault == Fault.PriceChanges)
             {
@@ -56,6 +58,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         {
             probe.CalculatedInsideTransaction = db.Database.CurrentTransaction is not null;
             probe.Calculations++;
+            probe.CalculatedOn = db;
             if (probe.Fault == Fault.Calculate) throw new InvalidOperationException("No.");
             var rate = (decimal)prepared!;
             var lines = request.Lines.Select(l => new TaxedAmount(l.Amount * rate / 100m, "Test tax", rate)).ToList();
@@ -63,9 +66,16 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
             return Task.FromResult<TaxResult?>(new TaxResult(lines, new TaxedAmount(request.ShippingAmount * 5m / 100m, "Carriage tax", 5m)));
         }
 
-        public Task<IReadOnlyDictionary<Guid, decimal>> RatesAsync(string countryCode, IReadOnlyCollection<Guid> taxClassIds, CancellationToken ct = default) =>
-            probe.Fault == Fault.Prepare ? throw new HttpRequestException("The tax service is down.")
-                : Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(taxClassIds.ToDictionary(id => id, _ => 10m));
+        public async Task<IReadOnlyDictionary<Guid, decimal>> RatesAsync(string countryCode, IReadOnlyCollection<Guid> taxClassIds, CancellationToken ct = default)
+        {
+            if (probe.Fault == Fault.Prepare) throw new HttpRequestException("The tax service is down.");
+            if (probe.Fault == Fault.Slow) await BusyAsync();
+            return taxClassIds.ToDictionary(id => id, _ => 10m);
+        }
+
+        /// <summary>A slow query on the provider's context that takes no notice of being told to stop.</summary>
+        private Task BusyAsync() => db.Database.ExecuteSqlRawAsync(
+            db.Database.ProviderName!.Contains("SqlServer") ? "WAITFOR DELAY '00:00:03'" : "SELECT pg_sleep(3)", CancellationToken.None);
     }
 
     /// <summary>A carrier that has no price until the order is being placed, so the sale cannot be quoted beforehand.</summary>
@@ -133,14 +143,17 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         Assert.Equal(3m, quote.Lines!.Single(l => l.ProductId == dear.Id).TaxAmount);
         Assert.Equal(1.4m, quote.Lines!.Single(l => l.ProductId == cheap.Id).TaxAmount);
 
-        factory.Probe.PreparedInsideTransaction = factory.Probe.CalculatedInsideTransaction = null;
+        factory.Probe.PreparedOn = factory.Probe.CalculatedOn = null;
+        factory.Probe.CalculatedInsideTransaction = null;
         var placed = await Checkout(c, basket, method);
         Assert.True(placed.IsSuccessStatusCode, await placed.Content.ReadAsStringAsync());
         var order = await Read<OrderDto>(placed);
         Assert.Equal((4.6m, 52.6m), (order.TaxTotal, order.Total));
         Assert.Equal(3m, order.Lines.Single(l => l.ProductId == dear.Id).TaxAmount);
         Assert.Equal(1.4m, order.Lines.Single(l => l.ProductId == cheap.Id).TaxAmount);
-        Assert.False(factory.Probe.PreparedInsideTransaction);
+        // Prepared aside, on a context of its own; calculated on the checkout's.
+        Assert.NotNull(factory.Probe.PreparedOn);
+        Assert.NotSame(factory.Probe.PreparedOn, factory.Probe.CalculatedOn);
         Assert.True(factory.Probe.CalculatedInsideTransaction);
     }
 
@@ -261,6 +274,30 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
             ShippingAddress = new AddressInput { Line1 = "1 High St", City = "Leeds", CountryCode = "GB" },
         });
         Assert.True(placed.IsSuccessStatusCode, await placed.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_provider_left_behind_for_being_slow_does_not_upset_what_comes_next()
+    {
+        var (_, basket, method, dear, _) = await SceneAsync();
+        using var impatient = factory.WithWebHostBuilder(b => b.UseSetting("PiranhaCommerce:Ecommerce:TaxQuoteTimeoutSeconds", "1"));
+        var c = impatient.CreateClient();
+        factory.Probe.Fault = Fault.Slow;
+        try
+        {
+            // The provider is still busy with its query when the shop carries on with its own.
+            var prices = await c.GetAsync($"/api/v1/storefront/guest/prices?productIds={dear.Id}&countryCode=GB");
+            Assert.True(prices.IsSuccessStatusCode, await prices.Content.ReadAsStringAsync());
+            Assert.Null((await Read<List<ShopperPriceDto>>(prices)).Single().PriceIncludingTax);
+
+            var refused = await c.PostAsJsonAsync($"/api/v1/storefront/guest/baskets/{basket.Id}/checkout", new CheckoutInput
+            {
+                Email = $"tax-{Tag()}@example.com", ShippingMethodId = method,
+                ShippingAddress = new AddressInput { Line1 = "1 High St", City = "Leeds", CountryCode = "GB" },
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+        finally { factory.Probe.Fault = Fault.None; }
     }
 
     private sealed class OtherTax : ITaxProvider

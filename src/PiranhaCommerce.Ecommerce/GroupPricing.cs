@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Api;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Core.Validation;
@@ -183,7 +184,7 @@ internal static class GroupPricing
     }
 }
 
-internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft.Extensions.Options.IOptions<EcommerceOptions> options, IEnumerable<ITaxProvider> taxProviders) : IGroupPricingService
+internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft.Extensions.Options.IOptions<EcommerceOptions> options, IServiceScopeFactory scopes) : IGroupPricingService
 {
     private async Task<IReadOnlyList<ProductGroupPriceDto>> RowsAsync(Guid productId, decimal regular, CancellationToken ct)
     {
@@ -292,9 +293,9 @@ internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft
             IReadOnlyDictionary<Guid, decimal> byClass;
             try
             {
-                using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timer.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)));
-                byClass = await TaxProviders.Single(taxProviders).RatesAsync(country.ToUpperInvariant(), wanted.Values.Distinct().ToList(), timer.Token).WaitAsync(timer.Token);
+                var asked = wanted.Values.Distinct().ToList();
+                byClass = await TaxProviders.AskAsideAsync(scopes, TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)),
+                    (provider, token) => provider.RatesAsync(country.ToUpperInvariant(), asked, token), ct);
             }
             catch (Exception) when (!ct.IsCancellationRequested) { byClass = new Dictionary<Guid, decimal>(); } // prices are still shown, without tax
             foreach (var (id, classId) in wanted)

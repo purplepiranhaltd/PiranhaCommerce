@@ -15,7 +15,8 @@ namespace PiranhaCommerce.Ecommerce;
 /// <para>
 /// <see cref="CalculateAsync"/> is called <b>inside the checkout transaction</b>, so it must not call another service over the network.
 /// A provider that has to do that does it in <see cref="PrepareAsync"/>, which runs first, outside the transaction, and returns what it
-/// learned; that comes back as the <c>prepared</c> argument. At checkout the shop refuses the order (the buyer tries again) if what is being
+/// learned; that comes back as the <c>prepared</c> argument. <see cref="PrepareAsync"/> and <see cref="RatesAsync"/> each run in a scope of
+/// their own, on a provider instance of their own, so pass anything on through <c>prepared</c>, never through fields. At checkout the shop refuses the order (the buyer tries again) if what is being
 /// bought changed between the two calls, so figures worked out in Prepare always belong to the order they are put on.
 /// </para>
 /// <para>
@@ -116,12 +117,29 @@ internal static class TaxProviders
     public static PiranhaCommerceValidationException Failure() =>
         new("CountryCode", "Tax could not be worked out for this sale just now. Try again.");
 
-    /// <summary>The provider's preparation, or <see cref="Failed"/> when it threw or was too slow.</summary>
-    public static async Task<object?> PrepareAsync(ITaxProvider provider, TaxRequest request, TimeSpan limit, ILogger logger, CancellationToken ct)
+    /// <summary>
+    /// Asks the provider in a scope of its own, for no longer than <paramref name="limit"/>. A provider that ignores the limit is left
+    /// behind; because it has its own database context, what it is still doing cannot collide with the caller's next query.
+    /// </summary>
+    public static async Task<T> AskAsideAsync<T>(IServiceScopeFactory scopes, TimeSpan limit, Func<ITaxProvider, CancellationToken, Task<T>> ask, CancellationToken ct)
     {
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timer.CancelAfter(limit);
-        try { return await provider.PrepareAsync(request, timer.Token).WaitAsync(timer.Token); }
+        var token = timer.Token;
+        return await InScopeAsync().WaitAsync(token);
+
+        // The scope closes when the provider finishes, which may be after the caller has stopped waiting.
+        async Task<T> InScopeAsync()
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await ask(Single(scope.ServiceProvider.GetServices<ITaxProvider>()), token);
+        }
+    }
+
+    /// <summary>The provider's preparation, or <see cref="Failed"/> when it threw or was too slow.</summary>
+    public static async Task<object?> PrepareAsync(IServiceScopeFactory scopes, ITaxProvider provider, TaxRequest request, TimeSpan limit, ILogger logger, CancellationToken ct)
+    {
+        try { return await AskAsideAsync(scopes, limit, (aside, token) => aside.PrepareAsync(request, token), ct); }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // The type only: a message could repeat the buyer's postcode.

@@ -1,6 +1,7 @@
 using PiranhaCommerce.Core.Events;
 using PiranhaCommerce.Core.Audit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiranhaCommerce.Catalog;
@@ -48,7 +49,7 @@ public interface IOrderService
 internal sealed partial class OrderService(
     PiranhaCommerceDbContext db, IStockService stock, ICustomerService customers, IOptions<EcommerceOptions> options,
     IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules, IEnumerable<IShippingRateProvider> shippingProviders,
-    IEnumerable<ITaxProvider> taxProviders, BasketService baskets, IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
+    IEnumerable<ITaxProvider> taxProviders, BasketService baskets, IServiceScopeFactory scopes, IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
     public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false)
     {
@@ -188,7 +189,7 @@ internal sealed partial class OrderService(
             new QuoteInput { ShippingMethodId = input.ShippingMethodId, CountryCode = input.ShippingAddress!.CountryCode.Trim().ToUpperInvariant(), PostalCode = input.ShippingAddress.PostalCode },
             new BasketService.Prepared(shippingPrepared), ct);
         var taxPrepared = taxAsked is null ? TaxProviders.Failed.Instance
-            : await TaxProviders.PrepareAsync(tax, taxAsked, TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)), logger, ct);
+            : await TaxProviders.PrepareAsync(scopes, tax, taxAsked, TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)), logger, ct);
 
         var strategy = db.Database.CreateExecutionStrategy();
         try
