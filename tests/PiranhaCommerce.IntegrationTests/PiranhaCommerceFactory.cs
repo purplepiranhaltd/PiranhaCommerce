@@ -125,8 +125,20 @@ public class PiranhaCommerceFactory: WebApplicationFactory<Program>, IAsyncLifet
         catch (SqlException ex) when (ex.Number == 4060) { /* the database does not exist yet: the host creates it */ }
     }
 
-    async Task IAsyncLifetime.DisposeAsync()
+    // xUnit cleans up a fixture through IAsyncLifetime; a test that makes a factory of its own uses "await using". Both must drop the database.
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+
+    private bool _cleaningUp;
+
+    public override async ValueTask DisposeAsync()
     {
+        // Disposing the base calls back in here; the database is dropped once.
+        if (_cleaningUp)
+        {
+            await base.DisposeAsync();
+            return;
+        }
+        _cleaningUp = true;
         try
         {
             if (ExistingDatabase is not { Length: > 0 })
