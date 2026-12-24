@@ -1,8 +1,5 @@
 namespace PiranhaCommerce.Site;
 
-/// <summary>One price band: the domains from <see cref="From"/> to <see cref="To"/> (null for no upper limit) each cost <see cref="Price"/>.</summary>
-public sealed record PriceBand(int From, int? To, decimal Price, string Description);
-
 /// <summary>
 /// What a Commercial Licence costs. One-off, per domain (a domain and all its subdomains). The price of each domain depends on where it falls in the
 /// count of domains held, so buying one more domain never costs more than the one before it. Keep in step with COMMERCIAL-LICENSE.md.

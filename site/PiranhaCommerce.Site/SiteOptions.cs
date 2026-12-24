@@ -20,26 +20,3 @@ public sealed class SiteOptions
     /// <summary>Where the docs Markdown is. Empty finds the "docs" folder beside the app, or the repository's docs/public.</summary>
     public string? DocsPath { get; set; }
 }
-
-public static class SiteHost
-{
-    /// <summary>True for docs.example.com and the like: the host that serves the documentation at its root.</summary>
-    public static bool IsDocsHost(string? host) => host is not null && host.StartsWith("docs.", StringComparison.OrdinalIgnoreCase);
-}
-
-internal static class DocsLocator
-{
-    public static string Find(IHostEnvironment env, IConfiguration config)
-    {
-        var configured = config[$"{SiteOptions.SectionName}:{nameof(SiteOptions.DocsPath)}"];
-        if (!string.IsNullOrWhiteSpace(configured)) return configured;
-        foreach (var candidate in new[]
-                 {
-                     Path.Combine(AppContext.BaseDirectory, "docs"),
-                     Path.Combine(env.ContentRootPath, "docs"),
-                     Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "..", "docs", "public")),
-                 })
-            if (File.Exists(Path.Combine(candidate, "sections.json"))) return candidate;
-        return Path.Combine(AppContext.BaseDirectory, "docs");
-    }
-}

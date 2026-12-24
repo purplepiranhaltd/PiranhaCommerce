@@ -9,16 +9,6 @@ using Markdig.Syntax.Inlines;
 
 namespace PiranhaCommerce.Site.Docs;
 
-/// <summary>One documentation page, rendered once at startup.</summary>
-/// <param name="Slug">Path under the docs root without ".md" ("guides/pricing"); empty for the front page.</param>
-public sealed record DocPage(string Slug, string Title, string Section, int Order, string Description, string Html, IReadOnlyList<DocHeading> Headings, string PlainText);
-
-public sealed record DocHeading(int Level, string Id, string Text);
-
-public sealed record DocSection(string Folder, string Title, IReadOnlyList<DocPage> Pages);
-
-public sealed record DocSearchHit(DocPage Page, string? HeadingId, string? HeadingText, string Snippet, int Score);
-
 /// <summary>
 /// The Markdown documentation, read from a folder once at startup. Pages are plain Markdown with a small front matter block
 /// (<c>title</c>, <c>order</c>, <c>description</c>); folders are sections (named in <c>sections.json</c>). Links between pages are
