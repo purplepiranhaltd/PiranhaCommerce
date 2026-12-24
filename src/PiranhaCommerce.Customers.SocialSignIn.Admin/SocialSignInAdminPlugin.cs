@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Core.Admin;
 using PiranhaCommerce.Core.Plugins;
 using PiranhaCommerce.Customers.Admin;
-using PiranhaCommerce.Customers.SocialSignIn.Admin.Pages;
 
 namespace PiranhaCommerce.Customers.SocialSignIn.Admin;
 
@@ -18,9 +17,4 @@ public sealed class SocialSignInAdminPlugin : IPiranhaCommercePlugin
         services.AddSingleton(new AdminPageAssembly(typeof(SocialSignInAdminPlugin).Assembly));
         services.AddSingleton<IAdminSlotContributor, SocialSlotItems>();
     }
-}
-
-internal sealed class SocialSlotItems : IAdminSlotContributor
-{
-    public IEnumerable<AdminSlotItem> GetItems() => [new(AdminSlots.CustomerEditPanels, typeof(CustomerSocialPanel), Order: 15)];
 }
