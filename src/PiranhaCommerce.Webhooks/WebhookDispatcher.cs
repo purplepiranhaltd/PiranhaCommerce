@@ -2,30 +2,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiranhaCommerce.Data;
-using PiranhaCommerce.Core.Identity;
 
 namespace PiranhaCommerce.Webhooks;
-
-public interface IWebhookDispatcher
-{
-    /// <summary>
-    /// One pass of the sender: turns new events into deliveries (one per interested endpoint that already existed when the event happened), sends the
-    /// deliveries that are due, and puts failed ones back for a later try or gives up on them. Safe to run at any time and from several hosts at once.
-    /// </summary>
-    Task<DispatchResult> DispatchDueAsync(CancellationToken ct = default);
-
-    /// <summary>Sends a <c>webhook.test</c> event to one endpoint now, whether or not it is switched on, and returns what happened. Null when the endpoint does not exist.</summary>
-    [RequiresPermission(Permissions.WebhooksManage)]
-    Task<WebhookDeliveryDto?> SendTestAsync(Guid endpointId, CancellationToken ct = default);
-
-    /// <summary>Deletes events and finished deliveries older than the retention period. Returns how many events went.</summary>
-    Task<int> PurgeAsync(CancellationToken ct = default);
-}
 
 /// <summary>
 /// Sends the messages. Each is a POST of <c>{ id, type, created, apiVersion, data }</c> signed with the endpoint's secret: header
@@ -233,36 +214,5 @@ public sealed class WebhookDispatcher(PiranhaCommerceDbContext db, IHttpClientFa
         return await db.Set<WebhookEvent>()
             .Where(e => e.FannedOut && e.OccurredUtc < cutoff && !db.Set<WebhookDelivery>().Any(d => d.EventId == e.Id))
             .ExecuteDeleteAsync(ct);
-    }
-}
-
-/// <summary>Runs <see cref="IWebhookDispatcher.DispatchDueAsync"/> every few seconds. Off when <see cref="WebhookOptions.PollSeconds"/> is 0.</summary>
-internal sealed class WebhookDispatchService(IServiceScopeFactory scopes, IOptions<WebhookOptions> options, ILogger<WebhookDispatchService> logger) : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken); // let the host finish starting (and migrations run) first
-            var lastPurge = DateTimeOffset.MinValue;
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                var seconds = options.Value.PollSeconds;
-                if (seconds > 0)
-                {
-                    try
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        var dispatcher = scope.ServiceProvider.GetRequiredService<IWebhookDispatcher>();
-                        await dispatcher.DispatchDueAsync(stoppingToken);
-                        if (DateTimeOffset.UtcNow - lastPurge > TimeSpan.FromHours(6)) { await dispatcher.PurgeAsync(stoppingToken); lastPurge = DateTimeOffset.UtcNow; }
-                    }
-                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
-                    catch (Exception ex) { logger.LogWarning(ex, "Sending webhooks failed; it will be tried again."); }
-                }
-                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, seconds)), stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { /* shutting down */ }
     }
 }
