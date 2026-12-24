@@ -6,21 +6,6 @@ using PiranhaCommerce.Ecommerce;
 
 namespace PiranhaCommerce.Web.Shop;
 
-/// <summary>
-/// What the shop's pages ask for, one call at a time. A server-rendered page and its layout load their data at the same moment, and both
-/// would use the request's single database connection; this runs the calls in turn, and remembers the category tree for the request.
-/// </summary>
-public sealed record BasketLineView(BasketLineDto Line, QuoteLineDto? Priced, string? Slug, ShopImageDto? Image, string? Variant);
-
-/// <summary>The basket as the shopper sees it: the lines and what they will cost (tax and any code included), before delivery is chosen.</summary>
-public sealed record BasketView(BasketDto Basket, QuoteDto? Quote, IReadOnlyList<BasketLineView> Lines);
-
-/// <summary>A product suggested for the basket, with its price for this shopper (tax included when a country is known).</summary>
-public sealed record CrossSellItem(SuggestedProductDto Product, ShopperPriceDto? Price);
-
-/// <summary>A way of delivering this basket to the address given, with what the whole order would then cost.</summary>
-public sealed record DeliveryChoice(ShippingOptionDto Option, QuoteDto Quote);
-
 public sealed class ShopFront(
     IShopCatalogueService catalogue, IProductRelationService relations, IGroupPricingService pricing, IBasketService baskets, ShopBaskets shopBaskets,
     IOrderService orders, ICustomerAccountService accounts, IWishlistService wishlists, IReviewService reviews, ShopSession session, IOptions<ShopOptions> shop,

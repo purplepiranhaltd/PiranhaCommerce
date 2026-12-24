@@ -1,12 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using PiranhaCommerce.Customers;
 
 namespace PiranhaCommerce.Web.Shop;
-
-/// <summary>A signed-in shopper, as the cookie says.</summary>
-public sealed record Shopper(Guid Id, string Email, string? Name);
 
 /// <summary>
 /// How shoppers sign in to the sample shop: a cookie of its own, separate from the admin's (staff and shoppers are different people with different

@@ -5,20 +5,6 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace PiranhaCommerce.Web.Shop;
 
-/// <summary>A message and the form values to put back, carried to the next page as one tamper-proof, short-lived token in the address (<c>?f=</c>).</summary>
-public sealed record Flash(string? Error, string? Info = null, Dictionary<string, string>? Values = null);
-
-/// <summary>What a guest has told checkout so far: where the order goes. Kept in a protected cookie between the two checkout steps.</summary>
-public sealed record CheckoutDetails(string Email, string? Recipient, string Line1, string? Line2, string City, string? Region, string? PostalCode, string CountryCode);
-
-public static class ShopCountries
-{
-    public static readonly IReadOnlyList<(string Code, string Name)> All =
-        [("GB", "United Kingdom"), ("IE", "Ireland"), ("FR", "France"), ("DE", "Germany"), ("US", "United States")];
-
-    public static string NameOf(string code) => All.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase)).Name ?? code.ToUpperInvariant();
-}
-
 /// <summary>
 /// The shopper's browser state for the sample shop: which basket is theirs, where they are sending an order, which order they just placed, and the
 /// messages carried between pages. Knowing the basket id is the whole proof for a guest basket, so it lives in an HttpOnly cookie and is checked
