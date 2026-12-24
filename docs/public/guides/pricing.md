@@ -31,6 +31,18 @@ Every store starts with a default tax class, "Standard". Add classes such as Red
 - The default class cannot be deleted or switched off (make another class the default instead). A class that rules or products still use cannot be deleted. A rule is unique per class and country.
 - Orders placed before tax classes existed show their single flat tax row.
 
+### Upgrading from before tax providers
+
+Tax rates used to be part of the online store package. If your host was built before then:
+
+- **Register the manual tax plugin before you add the migration.** Add `.AddPlugin<ManualTaxAdminPlugin>()` (or `ManualTaxPlugin` without the admin page) first.
+  Without it, the migration you generate **drops the `ecom.TaxRule` table and every rate in it.** The check that stops the app starting without a tax provider does not run
+  when a migration is generated, so it will not catch this.
+- If you have already generated that migration and not applied it, remove it (`dotnet ef migrations remove`), add the plugin and generate it again. With the plugin in place
+  the table is kept, and the migration has nothing to change for tax.
+- **API:** `/tax-rules` is now `/tax-manual/rates`. `/tax-classes` has not moved.
+- **Code:** `ITaxService` is now two services: `ITaxClassService` for tax classes, and `ITaxRateService` (in `PiranhaCommerce.Tax.Manual`) for rates.
+
 ### Showing prices with tax
 
 The price lookups (`GET /storefront/guest/prices`, `/storefront/prices`, `/customers/{id}/prices`) take an optional `countryCode`, or use `PiranhaCommerce:Ecommerce:DefaultCountryCode` (the shop's home country). They then also return `taxCountry`, `taxRate`, `priceIncludingTax` and `regularPriceIncludingTax`, using the rate of that product's tax class in that country (0 when not taxed there). With no country known there are no tax figures.

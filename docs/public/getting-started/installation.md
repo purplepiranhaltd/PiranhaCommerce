@@ -80,6 +80,8 @@ Then:
 6. **Choose where files go:** add a storage plugin (`LocalDiskStoragePlugin` or the Azure Blob one) for product pictures, and `SkiaImagingPlugin` if you want smaller copies made on upload.
 7. **Choose email and payments** if you need them: the SMTP plugin, and the Stripe plugin (which stays inert until its keys are set).
 
-When you upgrade or add a package, repeat step 3 and apply the new migration.
+When you upgrade or add a package, repeat step 3 and apply the new migration. **Before upgrading a host built before shipping and tax became plugins, read
+[Upgrading from before tax providers](../guides/pricing.md#upgrading-from-before-tax-providers) and [Upgrading from before shipping providers](../guides/shipping.md#upgrading-from-before-shipping-providers):**
+a migration generated without the new packages deletes your rates.
 
 Next: [Your first store](first-store.md) and [Configuration](configuration.md).
