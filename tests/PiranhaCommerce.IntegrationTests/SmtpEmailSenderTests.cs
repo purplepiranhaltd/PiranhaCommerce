@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -9,23 +8,6 @@ using PiranhaCommerce.Core.Email;
 using PiranhaCommerce.Email.Smtp;
 
 namespace PiranhaCommerce.IntegrationTests;
-
-/// <summary>An in-memory stand-in for the database store, so the sender can be tested alone.</summary>
-internal sealed class MemoryTemplateStore : ISmtpTemplateStore
-{
-    private readonly ConcurrentDictionary<string, StoredSmtpTemplate> _rows = new();
-    public Task<StoredSmtpTemplate?> FindAsync(string key, CancellationToken ct = default) => Task.FromResult(_rows.GetValueOrDefault(key));
-    public Task<IReadOnlyList<StoredSmtpTemplate>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<StoredSmtpTemplate>>(_rows.Values.ToList());
-    public Task SaveAsync(StoredSmtpTemplate t, CancellationToken ct = default) { _rows[t.Key] = t; return Task.CompletedTask; }
-    public Task<bool> DeleteAsync(string key, CancellationToken ct = default) => Task.FromResult(_rows.TryRemove(key, out _));
-}
-
-/// <summary>The templates a test host's catalog would have, without a host.</summary>
-internal sealed class TestCatalog(params EmailTemplateDescriptor[] templates) : IEmailTemplateCatalog
-{
-    public IReadOnlyList<EmailTemplateDescriptor> All { get; } = templates;
-    public EmailTemplateDescriptor? Find(string key) => All.FirstOrDefault(t => t.Key == key);
-}
 
 /// <summary>The SMTP sender against a tiny in-process SMTP server (no TLS, nothing leaves the machine).</summary>
 public class SmtpEmailSenderTests

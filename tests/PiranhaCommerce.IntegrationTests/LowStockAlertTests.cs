@@ -8,12 +8,6 @@ using PiranhaCommerce.Ecommerce;
 
 namespace PiranhaCommerce.IntegrationTests;
 
-public sealed class LowStockFactory : PiranhaCommerceFactory
-{
-    protected override string? AlertEmail => "stock@example.com, Second@Example.com ,stock@example.com";
-    protected override IReadOnlyDictionary<string, string?> ExtraSettings => new Dictionary<string, string?> { ["PiranhaCommerce:Ecommerce:LowStockAlertLevel"] = "5", ["PiranhaCommerce:Ecommerce:LowStockAlertPollSeconds"] = "0" };
-}
-
 /// <summary>The shop's alert address is emailed one digest of the products on sale that have newly run low, once per dip.</summary>
 [Collection(OrderSettings.Name)]
 public class LowStockAlertTests(LowStockFactory factory) : IClassFixture<LowStockFactory>

@@ -7,11 +7,6 @@ using PiranhaCommerce.Ecommerce;
 
 namespace PiranhaCommerce.IntegrationTests;
 
-public sealed class AlertFactory : PiranhaCommerceFactory
-{
-    protected override string? AlertEmail => "alerts@example.com, Second@Example.com ,alerts@example.com";
-}
-
 /// <summary>The shop is emailed when money cannot be booked, once per item, and never at the cost of the webhook.</summary>
 [Collection(OrderSettings.Name)]
 public class UnreconciledAlertTests(AlertFactory factory) : IClassFixture<AlertFactory>

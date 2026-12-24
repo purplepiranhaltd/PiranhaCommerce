@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Api.Auth;
@@ -233,24 +232,5 @@ public class PiranhaCommerceFactory: WebApplicationFactory<Program>, IAsyncLifet
             Assert.True((await roles.AddClaimAsync(role, new System.Security.Claims.Claim(StaffPermissionService.ClaimType, key))).Succeeded);
         Assert.True((await users.AddToRoleAsync(user, roleName)).Succeeded);
         return (email, password, (user.Id, roleName));
-    }
-}
-
-/// <summary>A fixed table of postcodes, a count of how often it was asked, and a way to make it fail.</summary>
-public sealed class FakePostcodeLocator : PiranhaCommerce.Ecommerce.IPostcodeLocator
-{
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PiranhaCommerce.Ecommerce.GeoPoint> _known = new();
-    private int _calls;
-
-    public int Calls => Volatile.Read(ref _calls);
-    public bool Throw { get; set; }
-
-    public void Set(string postcode, double latitude, double longitude) => _known[PiranhaCommerce.Catalog.UkPostcode.Normalise(postcode)!] = new(latitude, longitude);
-
-    public Task<PiranhaCommerce.Ecommerce.GeoPoint?> LocateAsync(string postcode, CancellationToken ct = default)
-    {
-        Interlocked.Increment(ref _calls);
-        if (Throw) throw new HttpRequestException("The postcode service is down.");
-        return Task.FromResult<PiranhaCommerce.Ecommerce.GeoPoint?>(_known.TryGetValue(PiranhaCommerce.Catalog.UkPostcode.Normalise(postcode) ?? "", out var point) ? point : null);
     }
 }

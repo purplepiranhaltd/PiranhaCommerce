@@ -7,11 +7,6 @@ using PiranhaCommerce.Customers;
 
 namespace PiranhaCommerce.IntegrationTests;
 
-public sealed class VerifiedEmailFactory : PiranhaCommerceFactory
-{
-    protected override IReadOnlyDictionary<string, string?> ExtraSettings => new Dictionary<string, string?> { ["PiranhaCommerce:Customers:RequireVerifiedEmail"] = "true" };
-}
-
 /// <summary>When a shop requires it, a new shopper cannot sign in until they have followed the link emailed to the address.</summary>
 public class VerifiedEmailTests(VerifiedEmailFactory factory) : IClassFixture<VerifiedEmailFactory>
 {

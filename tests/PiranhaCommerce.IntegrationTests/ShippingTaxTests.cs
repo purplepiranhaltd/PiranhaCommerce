@@ -184,9 +184,3 @@ public class ShippingTaxTests(PiranhaCommerceFactory factory) : IClassFixture<Pi
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/tax-manual/rates", new TaxRuleInput { CountryCode = "GB", Name = "x", Rate = 1 })).StatusCode);
     }
 }
-
-public static class OrderSettings
-{
-    /// <summary>Tests that place orders or change store-wide order settings must not overlap.</summary>
-    public const string Name = "order-settings";
-}
