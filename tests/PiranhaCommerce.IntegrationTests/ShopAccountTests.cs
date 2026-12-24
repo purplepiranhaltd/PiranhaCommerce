@@ -47,8 +47,11 @@ public partial class ShopAccountTests(PiranhaCommerceFactory factory) : IClassFi
         return response.Headers.Location!.OriginalString;
     }
 
-    private async Task<ShopProductDto> Lipstick() =>
-        (await factory.CreateClient().GetFromJsonAsync<ShopProductDto>("/api/v1/storefront/products/by-slug/velvet-matte-lipstick", Json))!;
+    private async Task<ShopProductDto> Lipstick()
+    {
+        await factory.Services.GetRequiredService<SampleDataSeeder>().SeedAsync(); // a test may ask for it before it opens a browser
+        return (await factory.CreateClient().GetFromJsonAsync<ShopProductDto>("/api/v1/storefront/products/by-slug/velvet-matte-lipstick", Json))!;
+    }
 
     private static async Task AddAsync(HttpClient browser, Guid productId, int quantity = 1) =>
         Assert.Equal("/basket", await Post(browser, "/product/velvet-matte-lipstick", "/basket/add", ("productId", productId.ToString()), ("quantity", quantity.ToString()), ("returnTo", "/product/velvet-matte-lipstick")));
