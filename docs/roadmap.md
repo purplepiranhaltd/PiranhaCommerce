@@ -77,6 +77,26 @@ Where PiranhaCommerce is ahead or different: weighed and fractional stock, locat
 privacy tools (export and erasure), reviews with photos, shop replies and helpful votes, an API for everything with signed webhooks and an audit log, specifications with filter
 counts, and plugins as NuGet packages (host-owned migrations) rather than uploaded DLLs. PiranhaCommerce is source-available under an attribution licence, with a paid Commercial Licence that removes the notice; nopCommerce does much the same with its own licence.
 
+## Code to review by hand
+
+Asked for on 24 December 2026, after the files were split one type to each: some code is hard to follow however it is filed. Review these by hand and decide what to break up.
+Sizes are in lines, as measured that day.
+
+Worth looking at first, because they decide things:
+
+- [ ] `Ecommerce/Orders/OrderService.cs` (640): `CheckoutAsync` is one method of about 300 lines, and `ChangeStageCoreAsync` about 150.
+- [ ] `Ecommerce.Admin/Pages/OrderDetail.razor` (790): the whole order page, markup and code together.
+- [ ] `Ecommerce/Fulfilment/FulfilmentService.cs` (440): `RecordReturnAsync` (130) and `ShipAsync` (100).
+- [ ] `Catalog/ImportExport/CatalogTransferService.cs` (530): import and export in one class.
+- [ ] `samples/PiranhaCommerce.Web/Shop/ShopForms.cs` (490): `MapAccount` is about 200 lines, in the code others copy.
+- [ ] `Core/Identity/StaffAdminService.cs` (440) and `Payments.Stripe/StripeGateway.cs` (320).
+
+Long, but mostly one entry after another, so less urgent:
+
+- [ ] `OnModelCreating` in the model contributors (Ecommerce 490, Catalog 260, Customers 110): could be one configuration class for each entity.
+- [ ] `MapEndpoints` in `Ecommerce/EcommerceApiEndpoints.cs` (310) and `Customers/CustomerStorefrontEndpoints.cs` (180).
+- [ ] `GetTemplates` in `Ecommerce/Orders/EcommerceEmailContributor.cs` (140).
+
 ## Admin dashboard
 
 The dashboard should be useful: figures such as orders, registered customers and low-stock products, as nopCommerce shows. Not yet started. The list of
