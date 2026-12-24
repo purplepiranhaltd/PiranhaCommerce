@@ -114,3 +114,5 @@ input:disabled, textarea:disabled, select:disabled { opacity: .6; cursor: defaul
 .pc-skip { position: absolute; left: .5rem; top: -4rem; z-index: 100; padding: .6rem 1rem; background: var(--brand); color: var(--brand-text); border-radius: 6px; font-weight: 600; }
 .pc-skip:focus { top: .5rem; }
 .pc-main:focus { outline: none; }
+/* The router focuses the heading on arrival, so screen readers announce the new page. It is not a control, so it draws no box. */
+h1[tabindex="-1"]:focus { outline: none; }
