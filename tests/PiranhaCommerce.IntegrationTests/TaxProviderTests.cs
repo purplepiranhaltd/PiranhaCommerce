@@ -368,8 +368,10 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
                 Email = $"tax-{Tag()}@example.com", ShippingMethodId = method,
                 ShippingAddress = new AddressInput { Line1 = "1 High St", City = "Leeds", CountryCode = "GB" },
             });
-            Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (quote.StatusCode, placed.StatusCode));
-            Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(15));
+            var taken = clock.Elapsed;
+            var seen = $"After {taken.TotalSeconds:0.0}s. Quote {(int)quote.StatusCode}: {await quote.Content.ReadAsStringAsync()} Order {(int)placed.StatusCode}: {await placed.Content.ReadAsStringAsync()}";
+            Assert.True(quote.StatusCode == HttpStatusCode.BadRequest && placed.StatusCode == HttpStatusCode.BadRequest, seen);
+            Assert.True(taken < TimeSpan.FromSeconds(15), seen);
         }
         finally { factory.Probe.Fault = Fault.None; }
         Assert.Equal(BasketStatus.Open, (await Read<BasketDto>(await c.GetAsync($"/api/v1/storefront/guest/baskets/{basket.Id}"))).Status);
