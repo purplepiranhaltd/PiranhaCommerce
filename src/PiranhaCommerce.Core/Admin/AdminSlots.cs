@@ -18,12 +18,3 @@ public static class AdminSlots
     /// <summary>Panels on the edit page of an existing member of staff. Supplies parameter <c>Guid UserId</c>.</summary>
     public const string StaffPersonPanels = "staff.person.panels";
 }
-
-/// <summary>Puts a component (a Razor component type) into a slot. Components receive the slot's parameters.</summary>
-public sealed record AdminSlotItem(string Slot, Type ComponentType, int Order = 100);
-
-/// <summary>Plugins implement this to contribute components to admin slots.</summary>
-public interface IAdminSlotContributor
-{
-    IEnumerable<AdminSlotItem> GetItems();
-}

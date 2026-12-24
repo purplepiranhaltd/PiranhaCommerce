@@ -15,12 +15,3 @@ public interface IEventPublisher
     /// <param name="data">Kept small: ids, reference, state and money figures. Anyone who needs more fetches it from the API. Serialised with the API's JSON rules (camelCase, enums as text).</param>
     void Publish(string type, object data);
 }
-
-/// <summary>One kind of event a package can send, listed so an administrator can choose which ones an endpoint receives.</summary>
-public sealed record EventTypeInfo(string Type, string Description);
-
-/// <summary>A package registers one of these to list the event types it publishes.</summary>
-public interface IEventTypeContributor
-{
-    IEnumerable<EventTypeInfo> GetEventTypes();
-}

@@ -9,15 +9,3 @@ public class PiranhaCommerceUser : IdentityUser<Guid>
     public bool Active { get; set; } = true;
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 }
-
-public class PiranhaCommerceRole : IdentityRole<Guid>
-{
-    public PiranhaCommerceRole() { }
-    public PiranhaCommerceRole(string name) : base(name) { }
-}
-
-/// <summary>Built-in role names.</summary>
-public static class PiranhaCommerceRoles
-{
-    public const string Administrator = "Administrator";
-}
