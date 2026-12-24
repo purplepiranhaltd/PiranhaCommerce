@@ -1,56 +1,11 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
-using PiranhaCommerce.Api;
 using PiranhaCommerce.Core.Email;
-using PiranhaCommerce.Core.Plugins;
-using PiranhaCommerce.Data;
 
 namespace PiranhaCommerce.Email.Smtp;
-
-public enum SmtpSecurity
-{
-    /// <summary>Upgrade to TLS if the server offers it, otherwise send in the clear. Convenient, but a network attacker can force the clear option: prefer <see cref="StartTls"/>.</summary>
-    Auto = 0,
-
-    /// <summary>Plain connection, then required TLS (usually port 587). The default.</summary>
-    StartTls = 1,
-
-    /// <summary>TLS from the first byte (usually port 465).</summary>
-    SslOnConnect = 2,
-
-    /// <summary>No encryption at all. Only for a mail catcher on your own machine (smtp4dev, Papercut): credentials and mail travel in the clear.</summary>
-    None = 3,
-}
-
-/// <summary>
-/// SMTP settings (section <c>PiranhaCommerce:Email:Smtp</c>). Keep the password out of source control: user secrets in development,
-/// your host's secret store in production. Server certificates are always validated.
-/// </summary>
-public sealed class SmtpEmailOptions
-{
-    public const string SectionName = "PiranhaCommerce:Email:Smtp";
-
-    public string? Host { get; set; }
-    public int Port { get; set; } = 587;
-    public SmtpSecurity Security { get; set; } = SmtpSecurity.StartTls;
-
-    /// <summary>Leave empty for a server that needs no sign-in.</summary>
-    public string? Username { get; set; }
-    public string? Password { get; set; }
-
-    /// <summary>The sender address shown to shoppers. Most servers only accept an address they have verified.</summary>
-    public string? FromAddress { get; set; }
-    public string? FromName { get; set; }
-
-    /// <summary>Where replies go, if not to the sender address.</summary>
-    public string? ReplyToAddress { get; set; }
-
-    public int TimeoutSeconds { get; set; } = 20;
-}
 
 /// <summary>
 /// Sends every platform email through an SMTP server. The words come from this package's own templates (edited in its admin section,
@@ -140,21 +95,4 @@ public sealed class SmtpEmailSender(IOptions<SmtpEmailOptions> options, ISmtpTem
 
     /// <summary>A header value is one line: carriage returns and line feeds could start a new header.</summary>
     private static string Clean(string value) => value.Replace('\r', ' ').Replace('\n', ' ').Trim();
-}
-
-/// <summary>Sends platform email through SMTP. Configure <see cref="SmtpEmailOptions"/>.</summary>
-public sealed class SmtpEmailPlugin : IPiranhaCommercePlugin
-{
-    public PluginInfo Info { get; } = new("PiranhaCommerce.Email.Smtp", "SMTP email", "0.1.0", "Sends platform email through an SMTP server.");
-
-    public void ConfigureServices(IServiceCollection services)
-    {
-        services.AddOptions<SmtpEmailOptions>().BindConfiguration(SmtpEmailOptions.SectionName);
-        // Registered after the core's do-nothing default, so this one is the sender. Scoped: it reads templates from the database.
-        services.AddSingleton<IModelContributor, SmtpModelContributor>();
-        services.AddScoped<ISmtpTemplateStore, EfSmtpTemplateStore>();
-        services.AddScoped<IEmailTemplateService, EmailTemplateService>();
-        services.AddSingleton<IApiEndpointContributor, EmailTemplateApiEndpoints>();
-        services.AddScoped<IEmailSender, SmtpEmailSender>();
-    }
 }
