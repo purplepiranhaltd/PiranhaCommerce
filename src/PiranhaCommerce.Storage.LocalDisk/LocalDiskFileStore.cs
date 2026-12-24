@@ -1,18 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using PiranhaCommerce.Core.Files;
-using PiranhaCommerce.Core.Plugins;
 
 namespace PiranhaCommerce.Storage.LocalDisk;
-
-public sealed class LocalDiskOptions
-{
-    public const string SectionName = "PiranhaCommerce:Storage:LocalDisk";
-
-    /// <summary>The folder files are kept in. A relative path is relative to the application's content root. Back it up, and share it between instances (or use a cloud store) if there are several.</summary>
-    public string Path { get; set; } = "App_Data/files";
-}
 
 /// <summary>Keeps each file at <c>Path/key</c>. Keys are checked (see <see cref="FileKeys"/>) and the final path must stay inside the folder.</summary>
 internal sealed class LocalDiskFileStore(IOptions<LocalDiskOptions> options, IWebHostEnvironment env) : IFileStore
@@ -58,17 +48,5 @@ internal sealed class LocalDiskFileStore(IOptions<LocalDiskOptions> options, IWe
         var path = PathFor(prefix);
         if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
         return Task.CompletedTask;
-    }
-}
-
-/// <summary>Stores files on the local disk. Configure <see cref="LocalDiskOptions"/>.</summary>
-public sealed class LocalDiskStoragePlugin : IPiranhaCommercePlugin
-{
-    public PluginInfo Info { get; } = new("PiranhaCommerce.Storage.LocalDisk", "Local disk storage", "0.1.0", "Keeps uploaded files in a folder on the server.");
-
-    public void ConfigureServices(IServiceCollection services)
-    {
-        services.AddOptions<LocalDiskOptions>().BindConfiguration(LocalDiskOptions.SectionName);
-        services.AddSingleton<IFileStore, LocalDiskFileStore>(); // registered after the core's refuse-everything default, so this is the store
     }
 }
