@@ -44,14 +44,16 @@ public sealed class EcommercePlugin : IPiranhaCommercePlugin
         services.AddSingleton<IStorefrontEndpointContributor, EcommerceStorefrontEndpoints>();
         services.AddOptions<EcommerceOptions>().BindConfiguration(EcommerceOptions.SectionName);
         services.AddScoped<IProductListingService, ProductListingService>();
-        services.AddScoped<IBasketService, BasketService>();
+        // Registered as itself too: the shop's own code uses the class, so a host can wrap or replace IBasketService.
+        services.AddScoped<BasketService>();
+        services.AddScoped<IBasketService>(sp => sp.GetRequiredService<BasketService>());
         services.AddScoped<IGroupPricingService, GroupPricingService>();
         services.AddScoped<IPriceBreakService, PriceBreakService>();
         services.AddSingleton<IApiEndpointContributor, PriceBreakEndpoints>();
         services.AddScoped<ISaleService, SaleService>();
         services.AddSingleton<IApiEndpointContributor, SaleEndpoints>();
         services.AddSingleton<IStorefrontEndpointContributor, SaleStorefrontEndpoints>();
-        services.AddScoped<IGuestBasketService>(sp => (BasketService)sp.GetRequiredService<IBasketService>());
+        services.AddScoped<IGuestBasketService>(sp => sp.GetRequiredService<BasketService>());
         services.AddSingleton<IStorefrontEndpointContributor, GuestStorefrontEndpoints>();
         services.AddSingleton<IApiEndpointContributor, GroupPricingEndpoints>();
         services.AddSingleton<IStorefrontEndpointContributor, GroupPricingStorefrontEndpoints>();

@@ -48,7 +48,7 @@ public interface IOrderService
 internal sealed partial class OrderService(
     PiranhaCommerceDbContext db, IStockService stock, ICustomerService customers, IOptions<EcommerceOptions> options,
     IEmailSender email, OrderMailer mailer, ILogger<OrderService> logger, IEnumerable<IOrderAllocationRule> allocationRules, IEnumerable<IShippingRateProvider> shippingProviders,
-    IEnumerable<ITaxProvider> taxProviders, IBasketService baskets, IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
+    IEnumerable<ITaxProvider> taxProviders, BasketService baskets, IOptions<PostcodeLookupOptions> postcodeLookup, OrderAccess access, IAuditTrail? trail = null, IEventPublisher? events = null) : IOrderService
 {
     public async Task<PagedResult<OrderSummaryDto>> ListAsync(int? page, int? pageSize, OrderStage? stage, string? search, CancellationToken ct = default, bool awaitingAllocation = false)
     {
@@ -184,7 +184,7 @@ internal sealed partial class OrderService(
 
         // The tax provider's preparation, also outside the transaction: it is asked about the same sale a quote would describe.
         var tax = TaxProviders.Single(taxProviders);
-        var taxAsked = await ((BasketService)baskets).TaxRequestAsync(basketId, input.CustomerId,
+        var taxAsked = await baskets.TaxRequestAsync(basketId, input.CustomerId,
             new QuoteInput { ShippingMethodId = input.ShippingMethodId, CountryCode = input.ShippingAddress!.CountryCode.Trim().ToUpperInvariant(), PostalCode = input.ShippingAddress.PostalCode },
             new BasketService.Prepared(shippingPrepared), ct);
         var taxPrepared = taxAsked is null ? null

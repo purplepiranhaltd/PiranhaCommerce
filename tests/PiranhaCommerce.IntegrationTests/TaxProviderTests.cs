@@ -201,6 +201,38 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         finally { factory.Probe.Fault = Fault.None; }
     }
 
+    /// <summary>A host's own wrapper round the basket service, for example one that logs or caches.</summary>
+    public class Wrapper : System.Reflection.DispatchProxy
+    {
+        public IBasketService Inner { get; set; } = null!;
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args) => method!.Invoke(Inner, args);
+
+        public static IBasketService Round(IBasketService inner)
+        {
+            var wrapper = Create<IBasketService, Wrapper>();
+            ((Wrapper)(object)wrapper).Inner = inner;
+            return wrapper;
+        }
+    }
+
+    [Fact]
+    public async Task Checkout_still_works_when_the_host_wraps_the_basket_service()
+    {
+        var (_, basket, method, _, _) = await SceneAsync();
+        using var wrapped = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        {
+            var original = s.Last(d => d.ServiceType == typeof(IBasketService));
+            s.AddScoped<IBasketService>(sp => Wrapper.Round((IBasketService)original.ImplementationFactory!(sp)));
+        }));
+        var c = wrapped.CreateClient();
+        var placed = await c.PostAsJsonAsync($"/api/v1/storefront/guest/baskets/{basket.Id}/checkout", new CheckoutInput
+        {
+            Email = $"tax-{Tag()}@example.com", ShippingMethodId = method,
+            ShippingAddress = new AddressInput { Line1 = "1 High St", City = "Leeds", CountryCode = "GB" },
+        });
+        Assert.True(placed.IsSuccessStatusCode, await placed.Content.ReadAsStringAsync());
+    }
+
     private sealed class OtherTax : ITaxProvider
     {
         public string Key => "other";
