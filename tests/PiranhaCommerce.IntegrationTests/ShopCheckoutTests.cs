@@ -3,8 +3,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Ecommerce;
 using PiranhaCommerce.Web.SampleData;
@@ -49,6 +52,30 @@ public partial class ShopCheckoutTests(PiranhaCommerceFactory factory) : IClassF
 
     private static (string, string)[] Address(string email = "guest@example.com", string postcode = "LS1 1AA", string country = "GB") =>
         [("email", email), ("recipient", "Gina Guest"), ("line1", "1 High Street"), ("line2", ""), ("city", "Leeds"), ("region", ""), ("postalCode", postcode), ("countryCode", country)];
+
+    private sealed class NoAnswer : ITaxProvider
+    {
+        public string Key => "no-answer";
+        public string Title => "No answer";
+        public Task<TaxResult?> CalculateAsync(TaxRequest request, object? prepared, CancellationToken ct = default) => Task.FromResult<TaxResult?>(null);
+        public Task<IReadOnlyDictionary<Guid, decimal>> RatesAsync(string countryCode, IReadOnlyCollection<Guid> taxClassIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(new Dictionary<Guid, decimal>());
+    }
+
+    [Fact]
+    public async Task The_delivery_step_says_so_when_tax_cannot_be_worked_out()
+    {
+        await BrowserAsync(); // the sample products
+        var ruby = (await Product("velvet-matte-lipstick")).Variants.Single(v => v.Values[0].Value == "Ruby Red");
+        using var broken = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<ITaxProvider>(); s.AddTaxProvider<NoAnswer>(); }));
+        var browser = broken.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+        await Post(browser, "/product/velvet-matte-lipstick", "/basket/add", ("productId", ruby.ProductId.ToString()), ("quantity", "1"), ("returnTo", "/product/velvet-matte-lipstick"));
+        Assert.Equal("/checkout/delivery", await Post(browser, "/checkout", "/checkout/details", Address("no-tax@example.com")));
+
+        var page = await Get(browser, "/checkout/delivery");
+        Assert.Contains("Tax could not be worked out", page);
+        Assert.Contains("Try again", page);
+    }
 
     [Fact]
     public async Task A_guest_fills_a_basket_uses_a_code_picks_delivery_and_places_the_order_through_the_shops_own_forms()
