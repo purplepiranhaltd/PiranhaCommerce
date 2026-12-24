@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Api;
 using PiranhaCommerce.Catalog;
@@ -184,7 +185,7 @@ internal static class GroupPricing
     }
 }
 
-internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft.Extensions.Options.IOptions<EcommerceOptions> options, IServiceScopeFactory scopes) : IGroupPricingService
+internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft.Extensions.Options.IOptions<EcommerceOptions> options, IServiceScopeFactory scopes, ILogger<GroupPricingService> logger) : IGroupPricingService
 {
     private async Task<IReadOnlyList<ProductGroupPriceDto>> RowsAsync(Guid productId, decimal regular, CancellationToken ct)
     {
@@ -291,13 +292,18 @@ internal sealed class GroupPricingService(PiranhaCommerceDbContext db, Microsoft
             var classes = await TaxLookup.ClassesAsync(db, regular.Select(r => r.Id).ToList(), ct);
             var wanted = regular.ToDictionary(r => r.Id, r => classes.GetValueOrDefault(r.Id) ?? defaultClass);
             IReadOnlyDictionary<Guid, decimal> byClass;
+            var key = "unknown";
             try
             {
                 var asked = wanted.Values.Distinct().ToList();
                 byClass = await TaxProviders.AskAsideAsync(scopes, TimeSpan.FromSeconds(Math.Clamp(options.Value.TaxQuoteTimeoutSeconds, 1, 60)),
-                    (provider, token) => provider.RatesAsync(country.ToUpperInvariant(), asked, token), ct);
+                    (provider, token) => { key = provider.Key; return provider.RatesAsync(country.ToUpperInvariant(), asked, token); }, ct);
             }
-            catch (Exception) when (!ct.IsCancellationRequested) { byClass = new Dictionary<Guid, decimal>(); } // prices are still shown, without tax
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                byClass = new Dictionary<Guid, decimal>(); // prices are still shown, without tax
+                logger.LogWarning("Tax provider {Provider} could not give rates, so prices are shown without tax ({Reason}).", key, ex.GetType().Name);
+            }
             foreach (var (id, classId) in wanted)
                 if (byClass.TryGetValue(classId, out var rate)) rates[id] = rate;
         }

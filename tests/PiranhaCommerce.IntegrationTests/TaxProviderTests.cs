@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using PiranhaCommerce.Catalog;
 using PiranhaCommerce.Customers;
 using PiranhaCommerce.Data;
@@ -298,6 +300,36 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         }
         finally { factory.Probe.Fault = Fault.None; }
+    }
+
+    private sealed class Recorder : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Warnings { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (level == LogLevel.Warning) Warnings.Enqueue(formatter(state, exception));
+        }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task A_price_lookup_the_provider_fails_is_logged_without_the_providers_message()
+    {
+        var (_, _, _, dear, _) = await SceneAsync();
+        var log = new Recorder();
+        using var watched = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(log)));
+        var c = watched.CreateClient();
+        factory.Probe.Fault = Fault.Prepare;
+        try { Assert.True((await c.GetAsync($"/api/v1/storefront/guest/prices?productIds={dear.Id}&countryCode=GB")).IsSuccessStatusCode); }
+        finally { factory.Probe.Fault = Fault.None; }
+
+        var warning = Assert.Single(log.Warnings, w => w.StartsWith("Tax provider", StringComparison.Ordinal));
+        Assert.Contains("test-tax", warning);
+        Assert.Contains(nameof(HttpRequestException), warning);
+        Assert.DoesNotContain("The tax service is down", warning);
     }
 
     private sealed class OtherTax : ITaxProvider
