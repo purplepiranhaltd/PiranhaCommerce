@@ -11,9 +11,9 @@ namespace PiranhaCommerce.Ecommerce;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Providers are scoped: they may take the database context and other scoped services. To show the shipping options quickly, the methods'
-/// <see cref="PrepareAsync"/> calls run at the same time, each on a provider made in a scope of its own, and the price is then asked of another
-/// instance. So keep nothing on the instance between the two calls: hand everything <see cref="PriceAsync"/> needs back from Prepare.
+/// Providers are scoped: they may take the database context and other scoped services. Each <see cref="PrepareAsync"/> call is made on a
+/// provider in a scope of its own (so that the options can be asked for at the same time, and a slow carrier can be left behind), and the price
+/// is then asked of another instance. So keep nothing on the instance between the two calls: hand everything <see cref="PriceAsync"/> needs back from Prepare.
 /// Prepare is given a time limit (<c>PiranhaCommerce:Ecommerce:ShippingQuoteTimeoutSeconds</c>, 10 seconds by default); past it the method is left out.
 /// </para>
 /// <para>
@@ -83,23 +83,33 @@ internal static class ShippingProviders
         providers.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Prepare and price in one go, for a quote (no transaction is open). Null when the method does not serve the parcel.</summary>
-    public static async Task<decimal?> QuoteAsync(IShippingRateProvider provider, ShippingParcel parcel, decimal goodsValue, TimeSpan limit, CancellationToken ct)
+    public static async Task<decimal?> QuoteAsync(IServiceScopeFactory scopes, IShippingRateProvider provider, ShippingParcel parcel, decimal goodsValue, TimeSpan limit, CancellationToken ct)
     {
-        var prepared = await PrepareAsync(provider, parcel, limit, ct);
+        var prepared = await PrepareAsync(scopes, provider.Key, parcel, limit, ct);
         if (prepared is Failed) return null;
         return await provider.PriceAsync(new ShippingRateRequest(parcel, goodsValue, prepared), ct);
     }
 
     /// <summary>
     /// The provider's preparation, or <see cref="Failed"/> when it threw or took longer than <paramref name="limit"/> (the method is then
-    /// not available). Only the caller's own cancellation is passed on.
+    /// not available). Only the caller's own cancellation is passed on. It runs in a scope of its own: a provider given up on may still be
+    /// using its database context, which must not be the one the caller asks its next question of.
     /// </summary>
-    public static async Task<object?> PrepareAsync(IShippingRateProvider provider, ShippingParcel parcel, TimeSpan limit, CancellationToken ct)
+    public static async Task<object?> PrepareAsync(IServiceScopeFactory scopes, string key, ShippingParcel parcel, TimeSpan limit, CancellationToken ct)
     {
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timer.CancelAfter(limit);
-        try { return await provider.PrepareAsync(parcel, timer.Token).WaitAsync(timer.Token); } // WaitAsync: a provider that ignores the token is not waited for
+        var token = timer.Token;
+        try { return await InScopeAsync().WaitAsync(token); } // WaitAsync: a provider that ignores the token is not waited for
         catch (Exception) when (!ct.IsCancellationRequested) { return Failed.Instance; }
+
+        // The scope closes when the provider finishes, which may be after the caller has stopped waiting.
+        async Task<object?> InScopeAsync()
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var provider = Find(scope.ServiceProvider.GetServices<IShippingRateProvider>(), key);
+            return provider is null ? Failed.Instance : await provider.PrepareAsync(parcel, token);
+        }
     }
 
     /// <summary>
@@ -108,12 +118,7 @@ internal static class ShippingProviders
     /// results are in the order given.
     /// </summary>
     public static Task<object?[]> PrepareAllAsync(IServiceScopeFactory scopes, IReadOnlyList<(string Provider, ShippingParcel Parcel)> work, TimeSpan limit, CancellationToken ct) =>
-        Task.WhenAll(work.Select(async w =>
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            var provider = Find(scope.ServiceProvider.GetServices<IShippingRateProvider>(), w.Provider);
-            return provider is null ? Failed.Instance : await PrepareAsync(provider, w.Parcel, limit, ct);
-        }));
+        Task.WhenAll(work.Select(w => PrepareAsync(scopes, w.Provider, w.Parcel, limit, ct)));
 
     public sealed class Failed
     {

@@ -178,7 +178,7 @@ internal sealed partial class OrderService(
             var ruled = await ShippingRules.AllowsAsync(db, chosenMethod,
                 new ShippingRuleContext(input.ShippingAddress.CountryCode, input.ShippingAddress.PostalCode, parcel.WeightGrams, null, buyerForRules, quantities.Select(q => q.ProductId).ToList()), ct);
             shippingPrepared = ruled
-                ? await ShippingProviders.PrepareAsync(chosenProvider, parcel, TimeSpan.FromSeconds(Math.Clamp(options.Value.ShippingQuoteTimeoutSeconds, 1, 60)), ct)
+                ? await ShippingProviders.PrepareAsync(scopes, chosenProvider.Key, parcel, TimeSpan.FromSeconds(Math.Clamp(options.Value.ShippingQuoteTimeoutSeconds, 1, 60)), ct)
                 : ShippingProviders.Failed.Instance;
             shippingPreparedFor = chosen;
         }

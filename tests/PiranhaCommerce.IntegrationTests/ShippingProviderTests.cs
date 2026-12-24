@@ -25,7 +25,9 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
     public sealed class CarrierProbe
     {
         public bool Fail { get; set; }
-        public bool? PreparedInsideTransaction { get; set; }
+        public bool Slow { get; set; }
+        public PiranhaCommerceDbContext? PreparedOn { get; set; }
+        public PiranhaCommerceDbContext? PricedOn { get; set; }
         public bool? PricedInsideTransaction { get; set; }
         public object? PreparedSeenByPrice { get; set; }
     }
@@ -36,16 +38,20 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
         public string Key => "test-carrier";
         public string Title => "Test carrier";
 
-        public Task<object?> PrepareAsync(ShippingParcel parcel, CancellationToken ct = default)
+        public async Task<object?> PrepareAsync(ShippingParcel parcel, CancellationToken ct = default)
         {
-            probe.PreparedInsideTransaction = db.Database.CurrentTransaction is not null;
+            probe.PreparedOn = db;
             if (probe.Fail) throw new HttpRequestException("The carrier is down.");
-            return Task.FromResult<object?>(2m + parcel.WeightGrams / 1000m);
+            // A slow query on the provider's context that takes no notice of being told to stop.
+            if (probe.Slow) await db.Database.ExecuteSqlRawAsync(
+                db.Database.ProviderName!.Contains("SqlServer") ? "WAITFOR DELAY '00:00:03'" : "SELECT pg_sleep(3)", CancellationToken.None);
+            return 2m + parcel.WeightGrams / 1000m;
         }
 
         public Task<decimal?> PriceAsync(ShippingRateRequest request, CancellationToken ct = default)
         {
             probe.PricedInsideTransaction = db.Database.CurrentTransaction is not null;
+            probe.PricedOn = db;
             probe.PreparedSeenByPrice = request.Prepared;
             return Task.FromResult(request.Prepared as decimal?);
         }
@@ -102,10 +108,12 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
         var basket = await BasketOf(c, 10m, 750, 2); // 1.5 kg: 2.00 + 1.50
         Assert.Equal(3.5m, (await Read<QuoteDto>(await Quote(c, basket, method.Id))).ShippingTotal);
 
-        factory.Probe.PreparedInsideTransaction = factory.Probe.PricedInsideTransaction = null;
+        factory.Probe.PreparedOn = factory.Probe.PricedOn = null;
+        factory.Probe.PricedInsideTransaction = null;
         var order = await Read<OrderDto>(await c.PostAsJsonAsync($"/api/v1/baskets/{basket.Id}/checkout", Checkout(method.Id)));
         Assert.Equal(3.5m, order.ShippingTotal);
-        Assert.False(factory.Probe.PreparedInsideTransaction); // asked the carrier with nothing locked
+        Assert.NotNull(factory.Probe.PreparedOn);
+        Assert.NotSame(factory.Probe.PreparedOn, factory.Probe.PricedOn); // asked aside, on a context of its own
         Assert.True(factory.Probe.PricedInsideTransaction);    // then priced in the order's transaction ...
         Assert.Equal(3.5m, factory.Probe.PreparedSeenByPrice); // ... from what it had been told
     }
@@ -128,6 +136,31 @@ public class ShippingProviderTests(ShippingProviderTests.CarrierFactory factory)
 
         Assert.Equal(3m, (await Read<QuoteDto>(await Quote(c, small, method.Id))).ShippingTotal);
         Assert.Equal(0m, (await Read<QuoteDto>(await Quote(c, big, method.Id))).ShippingTotal); // 30.00 of goods reaches "free over"
+    }
+
+    [Fact]
+    public async Task A_carrier_left_behind_for_being_slow_does_not_upset_what_comes_next()
+    {
+        factory.Probe.Fail = false;
+        var (c, method) = await CarrierMethodAsync();
+        var basket = await BasketOf(c, 10m, 1000, 1);
+        using var impatient = factory.WithWebHostBuilder(b => b.UseSetting("PiranhaCommerce:Ecommerce:ShippingQuoteTimeoutSeconds", "1"));
+        var shopper = impatient.CreateClient();
+        var basketUrl = $"/api/v1/storefront/guest/baskets/{basket.Id}";
+        factory.Probe.Slow = true;
+        try
+        {
+            // The carrier is still busy with its query when the shop carries on with its own.
+            var options = await shopper.GetAsync($"{basketUrl}/shipping-options?countryCode=GB");
+            Assert.True(options.IsSuccessStatusCode, await options.Content.ReadAsStringAsync());
+            Assert.DoesNotContain(await Read<List<ShippingOptionDto>>(options), o => o.Id == method.Id);
+
+            var quote = await shopper.PostAsJsonAsync($"{basketUrl}/quote", new QuoteInput { ShippingMethodId = method.Id, CountryCode = "GB" });
+            Assert.Equal(HttpStatusCode.BadRequest, quote.StatusCode);
+            var order = await shopper.PostAsJsonAsync($"{basketUrl}/checkout", Checkout(method.Id));
+            Assert.Equal(HttpStatusCode.BadRequest, order.StatusCode);
+        }
+        finally { factory.Probe.Slow = false; }
     }
 
     [Fact]

@@ -337,7 +337,7 @@ internal sealed partial class BasketService(
             var goods = OrderPricing.GoodsAfterDiscount(basket.Lines.Select(l => l.LineTotal).ToList(), discount, plan.LineDiscounts);
             var allowed = await ShippingRules.AllowsAsync(db, method, RuleContext(basket, input.CountryCode, input.PostalCode, parcel.WeightGrams, goods), ct);
             shippingPrice = (provider is null || !allowed ? null
-                : shipping is null ? await ShippingProviders.QuoteAsync(provider, parcel, goods, QuoteLimit, ct)
+                : shipping is null ? await ShippingProviders.QuoteAsync(scopes, provider, parcel, goods, QuoteLimit, ct)
                 : shipping.Value is ShippingProviders.Failed ? null : await provider.PriceAsync(new ShippingRateRequest(parcel, goods, shipping.Value), ct))
                 ?? throw new PiranhaCommerceValidationException(nameof(QuoteInput.ShippingMethodId), "That shipping method is not available for this destination and basket.");
         }

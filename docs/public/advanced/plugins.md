@@ -87,8 +87,9 @@ for), and whatever it returns arrives in `PriceAsync` as `request.Prepared`. Giv
 not available for that parcel, so a carrier that is down never stops checkout with the other methods. `GoodsValue` is not known in `PrepareAsync`: a carrier that
 charges by value should ask for its rate there and work out the value part in `PriceAsync`.
 
-**Prepare runs alongside other providers.** For the list of shipping options, every method's `PrepareAsync` runs at the same time, each on an instance of
-your provider made in a scope of its own (so each has its own database context), and `PriceAsync` is then called on a different instance. So:
+**Prepare runs in a scope of its own.** Every `PrepareAsync` call is made on an instance of your provider in its own scope (so it has its own database
+context), for a quote, at checkout and for the list of shipping options, where every method's runs at the same time. `PriceAsync` is then called on a
+different instance. So:
 
 - Keep nothing on the instance between the two calls. Return everything `PriceAsync` needs from `PrepareAsync`.
 - `PrepareAsync` has a time limit (`PiranhaCommerce:Ecommerce:ShippingQuoteTimeoutSeconds`, 10 by default). Pass its cancellation token to your HTTP calls.
