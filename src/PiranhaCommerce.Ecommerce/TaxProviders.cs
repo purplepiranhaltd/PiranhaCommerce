@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -21,7 +22,8 @@ namespace PiranhaCommerce.Ecommerce;
 /// </para>
 /// <para>
 /// A provider that throws, takes too long (<c>PiranhaCommerce:Ecommerce:TaxQuoteTimeoutSeconds</c>, 10 seconds by default) or answers with
-/// figures that make no sense stops the quote or the order. The shop never charges zero tax instead.
+/// figures that make no sense stops the quote or the order. The shop never charges zero tax instead. A database error from
+/// <see cref="CalculateAsync"/> is not turned into a refusal: it is passed on, so that the checkout's retry can try the order again.
 /// </para>
 /// </remarks>
 public interface ITaxProvider
@@ -154,7 +156,8 @@ internal static class TaxProviders
         if (prepared is Failed) throw Failure();
         TaxResult? result;
         try { result = await provider.CalculateAsync(request, prepared, ct); }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        // A database error is not the provider refusing: passed on, a deadlock or a dropped connection gets the checkout tried again.
+        catch (Exception ex) when (!ct.IsCancellationRequested && !IsDatabaseFailure(ex))
         {
             logger.LogWarning("Tax provider {Provider} could not work out tax ({Reason}).", provider.Key, ex.GetType().Name);
             throw Failure();
@@ -170,6 +173,13 @@ internal static class TaxProviders
         static bool Sensible(TaxedAmount? t) =>
             t is { Amount: >= 0, Rate: >= 0 and <= 1000 } && t.Name is not { Length: 0 or > 50 } && (t.Amount == 0 || t.Name is not null);
         static TaxedAmount Rounded(TaxedAmount t) => t with { Amount = Math.Round(t.Amount, 2, MidpointRounding.AwayFromZero) };
+    }
+
+    private static bool IsDatabaseFailure(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+            if (ex is DbException) return true;
+        return false;
     }
 
     public sealed class Failed

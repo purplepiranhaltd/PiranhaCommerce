@@ -24,7 +24,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
     private static string Tag() => Guid.NewGuid().ToString("N")[..8];
     private static async Task<T> Read<T>(HttpResponseMessage r) => (await r.Content.ReadFromJsonAsync<T>(Json))!;
 
-    public enum Fault { None, Prepare, Calculate, BadFigures, PriceChanges, Slow }
+    public enum Fault { None, Prepare, Calculate, BadFigures, PriceChanges, Slow, Database }
 
     public sealed class TaxProbe
     {
@@ -62,6 +62,7 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
             probe.Calculations++;
             probe.CalculatedOn = db;
             if (probe.Fault == Fault.Calculate) throw new InvalidOperationException("No.");
+            if (probe.Fault == Fault.Database) throw new InvalidOperationException("Query failed.", new LostConnection());
             var rate = (decimal)prepared!;
             var lines = request.Lines.Select(l => new TaxedAmount(l.Amount * rate / 100m, "Test tax", rate)).ToList();
             if (probe.Fault == Fault.BadFigures) lines.RemoveAt(0);
@@ -89,6 +90,8 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         public Task<decimal?> PriceAsync(ShippingRateRequest request, CancellationToken ct = default) =>
             Task.FromResult<decimal?>(db.Database.CurrentTransaction is null ? null : 4m);
     }
+
+    private sealed class LostConnection : System.Data.Common.DbException;
 
     public sealed class OwnTaxFactory : PiranhaCommerceFactory
     {
@@ -191,6 +194,20 @@ public class TaxProviderTests(TaxProviderTests.OwnTaxFactory factory) : IClassFi
         {
             Assert.Equal(expected, (await Quote(c, basket, method)).StatusCode);
             Assert.Equal(expected, (await Checkout(c, basket, method)).StatusCode);
+            Assert.Equal(BasketStatus.Open, (await Read<BasketDto>(await c.GetAsync($"/api/v1/baskets/{basket.Id}"))).Status);
+        }
+        finally { factory.Probe.Fault = Fault.None; }
+    }
+
+    [Fact]
+    public async Task A_database_error_is_passed_on_rather_than_reported_as_tax_that_cannot_be_worked_out()
+    {
+        var (c, basket, method, _, _) = await SceneAsync();
+        factory.Probe.Fault = Fault.Database;
+        try
+        {
+            Assert.Equal(HttpStatusCode.InternalServerError, (await Quote(c, basket, method)).StatusCode);
+            Assert.Equal(HttpStatusCode.InternalServerError, (await Checkout(c, basket, method)).StatusCode);
             Assert.Equal(BasketStatus.Open, (await Read<BasketDto>(await c.GetAsync($"/api/v1/baskets/{basket.Id}"))).Status);
         }
         finally { factory.Probe.Fault = Fault.None; }
