@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using PiranhaCommerce.Core.Admin;
-using PiranhaCommerce.Core.Identity;
 using PiranhaCommerce.Core.Plugins;
 
 namespace PiranhaCommerce.Email.Outbox.Admin;
@@ -17,13 +16,4 @@ public sealed class EmailOutboxAdminPlugin : IPiranhaCommercePlugin
         services.AddSingleton(new AdminPageAssembly(typeof(EmailOutboxAdminPlugin).Assembly));
         services.AddSingleton<IAdminMenuContributor, EmailOutboxAdminMenu>();
     }
-}
-
-internal sealed class EmailOutboxAdminMenu : IAdminMenuContributor
-{
-    public IEnumerable<AdminMenuItem> GetMenuItems() =>
-    [
-        new("email", "Email", Icon: "mail", Order: 40),
-        new("email.failed", "Failed emails", "/admin/email/failed", Order: 42, ParentKey: "email", RequiredPermission: Permissions.SettingsManage),
-    ];
 }
