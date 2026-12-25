@@ -68,7 +68,7 @@ Removing a plugin is also a host migration: remove the registration, then add a 
 - **One type to a file, named after it**, records and enums included. A part of a partial class is `Type.Part.cs`. A test fails if a file declares two.
 - **In a plugin package, the plugin class is at the root** (`SmtpEmailPlugin.cs`): start there to see what the package registers.
 - **Larger packages group files into folders by subject** (`Shipping`, `Tax`, `Orders`), not by kind of class. Small ones stay flat.
-- In the online store, catalogue, customer and SMTP email packages a folder does not change the namespace, so moving a file never breaks code that uses it.
+- **A file's namespace follows its folder.** Some older packages (the online store, catalogue, customers and SMTP email) do not yet, and will change.
 
 ## Writing a shipping provider
 
