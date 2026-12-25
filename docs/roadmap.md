@@ -97,6 +97,92 @@ Long, but mostly one entry after another, so less urgent:
 - [ ] `MapEndpoints` in `Ecommerce/EcommerceApiEndpoints.cs` (310) and `Customers/CustomerStorefrontEndpoints.cs` (180).
 - [ ] `GetTemplates` in `Ecommerce/Orders/EcommerceEmailContributor.cs` (140).
 
+## US English in code: to review
+
+Decided 25 December 2026: **code is in US English; the content on the sample shop is in UK English** (admin text and documentation stay UK English, as
+[vocabulary.md](vocabulary.md) says). Not all the code follows this yet. Review it and sort it out later.
+
+Found so far, not a full audit:
+
+- [ ] `Fulfilment` and `fulfil`: the service, its types, the folder and a migration's name (US `Fulfillment`, `Fulfill`).
+- [ ] `ShopCatalogue...` types and the sample's `SampleCatalogue` (`Catalog`).
+- [ ] `Cancelled`, in an order stage, `CancelledUtc`, `CancelledBy` and method names (`Canceled`; `CancellationToken` is already right).
+- [ ] Odd ones: `Colours`, `Summarise`, `Normalise`, `Customised`, `Anonymise`.
+- [ ] The permission keys `orders.fulfil` and `orders.fulfil.everywhere`.
+- [ ] Names in [vocabulary.md](vocabulary.md) that the code does not use, such as `VariantAxis` (the code has `ProductOption`).
+
+Some of these are breaking changes: public types, values the API returns, database columns (which need a migration) and permission keys already saved
+against roles (which need their data moving). Cheapest while still alpha.
+
+## Namespaces should follow folders: to review and correct
+
+Decided 25 December 2026: **every namespace follows its folder.** On that day 614 of 1,088 C# files did not, nearly all because files were grouped into
+folders with their namespaces left alone:
+
+- [ ] `Ecommerce`: 392 files (all its subject folders).
+- [ ] `Catalog`: 145 files (all its subject folders).
+- [ ] `Customers`: 60 files (`Accounts`, `Groups`).
+- [ ] `Email.Smtp`: 16 files (`Templates`).
+- [ ] `Api`: 1 file (in `Auth`).
+- [ ] Afterwards: have `CodeLayoutTests` check it, and reword "How the code is laid out" in the plugins guide.
+
+Things to plan for:
+
+- It is a breaking change: public types in published packages move, so anyone using them must change their `using` lines. Cheapest while still alpha.
+  Doing the US English renames above at the same time would break them once, not twice.
+- Hosts need a new migration, because EF's snapshot records entity classes by their full names. Expected to change no tables; check that.
+- New namespaces such as `PiranhaCommerce.Ecommerce.Tax`, `.Shipping` and `.Payments` share a name with the separate packages
+  `PiranhaCommerce.Tax.*`, `.Shipping.*` and `.Payments.*`. Inside `Ecommerce` the short form then means the folder, so watch for names that stop resolving.
+
+## Licence: open source or source-available, to revisit
+
+Raised 25 December 2026. PiranhaCommerce is described as source-available because its licence is its own and not one the Open Source Initiative (OSI)
+has approved. Revisit whether to move to an OSI-approved licence.
+
+- Options to weigh: stay as now; AGPL v3 with an attribution term, plus a commercial licence; CPAL; MIT or Apache (which would give up charging to
+  remove the notice).
+- The trade: the approved licences that keep a required notice also require people to share their changes, which the current licence does not.
+- Versions already published stay under the licence they were published with.
+- Either way, reword the licensing page: it gives the attribution condition as the reason this is not open source, which is too simple, since at least
+  one approved licence (CPAL) also requires visible attribution.
+
+## A test project for each package
+
+Asked for on 25 December 2026: each package, core and plugin alike, should have its own test project, for example `PiranhaCommerce.Email.Mailjet.Tests` or
+`PiranhaCommerce.Catalog.Tests`. It separates concerns, lets a package be tested on its own, makes its tests easy to find and gives community authors an
+example to copy. Today nearly all of them are mixed into `PiranhaCommerce.IntegrationTests`.
+
+Proposed, to be agreed before building:
+
+- One test project for each package, holding both its unit tests and its integration tests. An `.Admin` package has a test project of its own
+  (for example `PiranhaCommerce.Email.Smtp.Admin.Tests`), because it is easier to read, even where it holds little.
+- `PiranhaCommerce.IntegrationTests` stays only for behaviour that spans packages (checkout with tax and shipping, the sample shop). A core package's
+  plugin points are tested in that package's project.
+- A package is tested with only the packages it requires installed, so that a hidden dependency on another one shows up.
+- First, a shared testing package (say `PiranhaCommerce.Testing`): a small host with the core and the plugins under test, a throwaway database, sign-in
+  helpers and stand-ins. Publishing it would let authors outside this repository test their plugins the same way. Today's test host boots the whole sample app.
+- To settle: hosts own migrations, so a small test host would create its database from the model. Check that this gives everything a plugin needs, and keep
+  testing the real migrations in the integration tests.
+- Then move one plugin as the pattern (Mailjet), and one core package (Catalog), before the rest.
+- While doing it: the Azure Blob tests should report as skipped, not passed, when there is no emulator, and Skia imaging needs tests of its own.
+- Group the test projects into solution folders (for example `tests/core` and `tests/plugins`), so that thirty or so projects do not sit in one flat list.
+
+## Source projects grouped the same way, to consider
+
+Raised on 25 December 2026. `src` holds 31 projects side by side. We may want to group them as the tests will be grouped, say `core` and `plugins`, so that a
+package and its tests are found in matching places.
+
+- Solution folders alone change what an editor shows and nothing else. Moving the directories on disk also changes project references, the solution file,
+  paths written in the documentation, and any script that expects the packages directly under `src`.
+- Grouping folders above a project do not change its namespaces: those follow the folders inside the project.
+- To settle: which packages count as core (the data providers, for instance).
+- Best done with the test projects, so that paths are only rearranged once.
+
+## Integration tests grouped by subject
+
+Asked for on 25 December 2026. About a hundred files sit in one folder. After the plugins' tests have moved out, group the rest into folders by subject, with
+namespaces following the folders.
+
 ## Admin dashboard
 
 The dashboard should be useful: figures such as orders, registered customers and low-stock products, as nopCommerce shows. Not yet started. The list of
@@ -156,7 +242,11 @@ Built: sales, and group prices, by group percentage, by category percentage and 
 ## Translations (on hold, needs design)
 
 Deliberately not started: it needs a lot of thought. It covers the admin and the storefront. User-facing text is kept out of the data model so far, so that adding it
-should need no migrations per language. Questions to settle first:
+should need no migrations per language.
+
+**Multi-language support includes UK and US English for the admin** (raised 25 December 2026). Until it is built, the admin is written in UK English.
+
+Questions to settle first:
 
 - What is translated, and in what order: catalogue text (product, category and shipping method names and descriptions), emails, admin screens, API messages
   (these would first need stable error codes so clients can translate by code).
